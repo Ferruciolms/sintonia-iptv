@@ -100,6 +100,7 @@ import com.sintonia.iptv.player.PlayerScreen
 import com.sintonia.iptv.sync.ActiveSyncStatus
 import com.sintonia.iptv.sync.SyncScheduler
 import com.sintonia.iptv.sync.lan.LanSyncManager
+import com.sintonia.iptv.ui.components.UpdateDialog
 import com.sintonia.iptv.ui.epg.EpgGridScreen
 import com.sintonia.iptv.ui.favorites.FavoritesScreen
 import com.sintonia.iptv.ui.home.HomeScreen
@@ -117,6 +118,8 @@ import com.sintonia.iptv.ui.settings.LanSyncScreen
 import com.sintonia.iptv.ui.settings.SettingsScreen
 import com.sintonia.iptv.ui.theme.LocalIsTv
 import com.sintonia.iptv.ui.theme.SintoniaColors
+import com.sintonia.iptv.update.AppUpdateManager
+import com.sintonia.iptv.update.AppUpdateUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -178,6 +181,7 @@ class AppRootViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val syncScheduler: SyncScheduler,
     private val lanSyncManager: LanSyncManager,
+    private val appUpdateManager: AppUpdateManager,
     preferences: AppPreferences
 ) : ViewModel() {
 
@@ -185,6 +189,7 @@ class AppRootViewModel @Inject constructor(
         viewModelScope.launch {
             profileRepository.ensureDefaultProfile()
             lanSyncManager.ensureStartedIfEnabled()
+            appUpdateManager.cleanupCachedApks()
         }
     }
 
@@ -213,11 +218,14 @@ class AppRootViewModel @Inject constructor(
     val syncStatus: StateFlow<ActiveSyncStatus> = syncScheduler.observeGlobalSyncStatus()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveSyncStatus())
 
+    val updateState: StateFlow<AppUpdateUiState> = appUpdateManager.state
+
     fun onAppReady() {
         viewModelScope.launch {
             val active = providerRepository.getActiveProvider() ?: return@launch
             syncScheduler.syncOnLaunchIfStale(active.id)
         }
+        appUpdateManager.checkForUpdates(manual = false)
     }
 
     fun triggerCatalogSync() {
@@ -225,6 +233,26 @@ class AppRootViewModel @Inject constructor(
             val active = providerRepository.getActiveProvider() ?: return@launch
             syncScheduler.enqueueImmediateSync(providerId = active.id, userInitiated = true)
         }
+    }
+
+    fun startAppUpdateDownload(info: com.sintonia.iptv.data.remote.update.AppUpdateInfo) {
+        appUpdateManager.startDownload(info)
+    }
+
+    fun cancelAppUpdateDownload() {
+        appUpdateManager.cancelDownload()
+    }
+
+    fun skipAppUpdate(tag: String) {
+        appUpdateManager.skipVersion(tag)
+    }
+
+    fun dismissAppUpdateDialog() {
+        appUpdateManager.dismissDialog()
+    }
+
+    fun recheckAppUpdatePermission() {
+        appUpdateManager.recheckInstallPermission()
     }
 }
 
@@ -683,6 +711,38 @@ fun SintoniaAppShell(
             }
         }
     }
+
+    val isOnboardingRoute = currentRoute?.startsWith("onboarding") == true
+    if (!isPlayerRoute && !isOnboardingRoute) {
+        AppUpdateDialogHost(
+            updateStateFlow = rootViewModel.updateState,
+            onStartDownload = rootViewModel::startAppUpdateDownload,
+            onCancelDownload = rootViewModel::cancelAppUpdateDownload,
+            onSkipVersion = rootViewModel::skipAppUpdate,
+            onDismiss = rootViewModel::dismissAppUpdateDialog,
+            onRecheckPermission = rootViewModel::recheckAppUpdatePermission
+        )
+    }
+}
+
+@Composable
+private fun AppUpdateDialogHost(
+    updateStateFlow: StateFlow<AppUpdateUiState>,
+    onStartDownload: (com.sintonia.iptv.data.remote.update.AppUpdateInfo) -> Unit,
+    onCancelDownload: () -> Unit,
+    onSkipVersion: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onRecheckPermission: () -> Unit
+) {
+    val updateState by updateStateFlow.collectAsStateWithLifecycle()
+    UpdateDialog(
+        state = updateState,
+        onStartDownload = onStartDownload,
+        onCancelDownload = onCancelDownload,
+        onSkipVersion = onSkipVersion,
+        onDismiss = onDismiss,
+        onRecheckPermission = onRecheckPermission
+    )
 }
 
 /**

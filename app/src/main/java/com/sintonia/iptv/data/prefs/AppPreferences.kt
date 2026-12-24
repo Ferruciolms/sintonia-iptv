@@ -91,7 +91,11 @@ data class UserSettings(
     val parentalPinHash: String = "",
     val parentalPinSalt: String = "",
     val lanSyncEnabled: Boolean = false,
-    val deviceId: String = ""
+    val deviceId: String = "",
+    val autoCheckAppUpdates: Boolean = true,
+    val skippedUpdateTag: String = "",
+    val lastUpdateCheckMs: Long = 0L,
+    val lastReleaseEtag: String = ""
 ) {
     companion object {
         const val DEFAULT_USER_AGENT = "SintoniaIPTV/2.0 (Android)"
@@ -121,6 +125,10 @@ class AppPreferences @Inject constructor(
         val PARENTAL_PIN_SALT = stringPreferencesKey("parental_pin_salt")
         val LAN_SYNC_ENABLED = booleanPreferencesKey("lan_sync_enabled")
         val DEVICE_ID = stringPreferencesKey("device_id")
+        val AUTO_CHECK_APP_UPDATES = booleanPreferencesKey("auto_check_app_updates")
+        val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+        val LAST_RELEASE_ETAG = stringPreferencesKey("last_release_etag")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -142,7 +150,11 @@ class AppPreferences @Inject constructor(
             parentalPinHash = prefs[Keys.PARENTAL_PIN_HASH].orEmpty(),
             parentalPinSalt = prefs[Keys.PARENTAL_PIN_SALT].orEmpty(),
             lanSyncEnabled = prefs[Keys.LAN_SYNC_ENABLED] ?: false,
-            deviceId = prefs[Keys.DEVICE_ID].orEmpty()
+            deviceId = prefs[Keys.DEVICE_ID].orEmpty(),
+            autoCheckAppUpdates = prefs[Keys.AUTO_CHECK_APP_UPDATES] ?: true,
+            skippedUpdateTag = prefs[Keys.SKIPPED_UPDATE_TAG].orEmpty(),
+            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+            lastReleaseEtag = prefs[Keys.LAST_RELEASE_ETAG].orEmpty()
         )
     }
 
@@ -236,5 +248,23 @@ class AppPreferences @Inject constructor(
 
     suspend fun setLanSyncEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.LAN_SYNC_ENABLED] = enabled }
+    }
+
+    suspend fun setAutoCheckAppUpdates(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_CHECK_APP_UPDATES] = enabled }
+    }
+
+    suspend fun setSkippedUpdateTag(tag: String) {
+        context.dataStore.edit { it[Keys.SKIPPED_UPDATE_TAG] = tag }
+    }
+
+    suspend fun recordUpdateCheck(timestampMs: Long, etag: String?) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.LAST_UPDATE_CHECK_MS] = timestampMs
+            if (etag != null) {
+                if (etag.isBlank()) prefs.remove(Keys.LAST_RELEASE_ETAG)
+                else prefs[Keys.LAST_RELEASE_ETAG] = etag
+            }
+        }
     }
 }

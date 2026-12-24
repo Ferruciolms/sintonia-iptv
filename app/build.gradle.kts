@@ -9,8 +9,8 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
-val appVersionName = (findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.0"
+val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 2
+val appVersionName = (findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.1"
 
 base {
     archivesName.set("Sintonia-v$appVersionName-b$appVersionCode")
@@ -31,6 +31,9 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        buildConfigField("String", "GITHUB_REPO_OWNER", "\"Lucosec\"")
+        buildConfigField("String", "GITHUB_REPO_NAME", "\"sintonia-iptv\"")
     }
 
     val keystoreProps = Properties()

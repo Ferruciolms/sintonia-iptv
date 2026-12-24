@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -70,6 +71,9 @@ import com.sintonia.iptv.ui.components.TvSecondaryButton
 import com.sintonia.iptv.ui.components.TvToggleRow
 import com.sintonia.iptv.ui.theme.LocalLowPerfDevice
 import com.sintonia.iptv.ui.theme.SintoniaColors
+import com.sintonia.iptv.update.AppUpdateManager
+import com.sintonia.iptv.update.AppUpdatePhase
+import com.sintonia.iptv.update.AppUpdateUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,6 +94,7 @@ data class SettingsUiState(
     val syncState: SyncStateEntity? = null,
     val syncStatus: ActiveSyncStatus = ActiveSyncStatus(),
     val extraEpgSources: List<ExtraEpgSourceEntity> = emptyList(),
+    val updateState: AppUpdateUiState = AppUpdateUiState(),
     val toastMessage: String? = null
 )
 
@@ -102,7 +107,8 @@ class SettingsViewModel @Inject constructor(
     private val curationRepository: CurationRepository,
     private val epgRepository: EpgRepository,
     private val parentalLockManager: ParentalLockManager,
-    private val syncScheduler: SyncScheduler
+    private val syncScheduler: SyncScheduler,
+    private val appUpdateManager: AppUpdateManager
 ) : ViewModel() {
 
     private val toast = MutableStateFlow<String?>(null)
@@ -111,14 +117,16 @@ class SettingsViewModel @Inject constructor(
         preferences.settings,
         providerRepository.observeProviders(),
         syncScheduler.observeManualSyncStatus(),
+        appUpdateManager.state,
         toast
-    ) { settings, providers, syncStatus, msg ->
+    ) { settings, providers, syncStatus, updateState, msg ->
         val activeId = settings.activeProviderId ?: providers.firstOrNull()?.id
         SettingsUiState(
             settings = settings,
             providers = providers,
             activeProviderId = activeId,
             syncStatus = syncStatus,
+            updateState = updateState,
             toastMessage = msg
         )
     }.flatMapLatest { base ->
@@ -197,6 +205,18 @@ class SettingsViewModel @Inject constructor(
 
     fun setGroupDuplicateChannels(enabled: Boolean) {
         viewModelScope.launch { preferences.setGroupDuplicateChannels(enabled) }
+    }
+
+    fun setAutoCheckAppUpdates(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutoCheckAppUpdates(enabled) }
+    }
+
+    fun checkForAppUpdates() {
+        appUpdateManager.checkForUpdates(manual = true)
+    }
+
+    fun openAvailableAppUpdate() {
+        appUpdateManager.openUpdateDialog()
     }
 
     suspend fun setParentalPin(pin: String): Boolean {
@@ -571,6 +591,91 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 TvSecondaryButton(label = "Salvar User-Agent", onClick = { viewModel.setUserAgent(uaInput) })
+            }
+        }
+
+        // Atualização do aplicativo (GitHub Releases)
+        item {
+            SettingsCard(title = "Atualização do aplicativo") {
+                val updateState = state.updateState
+                val phase = updateState.phase
+                val available = updateState.availableUpdate
+                val isChecking = phase is AppUpdatePhase.Checking && phase.manual
+
+                Text(
+                    text = "Versão instalada: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = SintoniaColors.TextPrimary
+                )
+
+                TvToggleRow(
+                    title = "Procurar atualizações automaticamente",
+                    subtitle = "Verifica novas versões estáveis 1 vez por dia ao abrir o app",
+                    checked = state.settings.autoCheckAppUpdates,
+                    onCheckedChange = viewModel::setAutoCheckAppUpdates
+                )
+
+                when {
+                    isChecking -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Procurando atualizações…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SintoniaColors.Secondary
+                            )
+                            LinearProgressIndicator(
+                                color = SintoniaColors.Secondary,
+                                trackColor = Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+                        }
+                    }
+
+                    available != null -> {
+                        Text(
+                            text = "Nova versão disponível: ${available.tagName}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SintoniaColors.Secondary
+                        )
+                    }
+
+                    phase is AppUpdatePhase.UpToDate && phase.manual -> {
+                        Text(
+                            text = "Você já está na versão mais recente (v${phase.currentVersion}).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SintoniaColors.Success
+                        )
+                    }
+
+                    phase is AppUpdatePhase.Error && phase.manual -> {
+                        Text(
+                            text = phase.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SintoniaColors.Warning
+                        )
+                    }
+                }
+
+                if (available != null) {
+                    TvPrimaryButton(
+                        label = "Atualizar para ${available.tagName}",
+                        icon = Icons.Rounded.SystemUpdate,
+                        onClick = viewModel::openAvailableAppUpdate,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                TvSecondaryButton(
+                    label = if (isChecking) "Procurando…" else "Procurar atualizações",
+                    icon = Icons.Rounded.SystemUpdate,
+                    iconTint = SintoniaColors.Secondary,
+                    enabled = !isChecking,
+                    onClick = viewModel::checkForAppUpdates,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 

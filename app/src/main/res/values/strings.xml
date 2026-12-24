@@ -95,6 +95,20 @@
     <string name="settings_live_preview">Pré-visualização ao vivo na lista</string>
     <string name="settings_clear_cache">Limpar cache de imagens e guia</string>
     <string name="settings_about">Sobre</string>
+    <string name="settings_app_update">Atualização do aplicativo</string>
+    <string name="settings_check_updates">Procurar atualizações</string>
+    <string name="settings_auto_check_updates">Procurar atualizações automaticamente (1x por dia)</string>
+    <string name="update_available_title">Nova versão disponível</string>
+    <string name="update_action_now">Atualizar agora</string>
+    <string name="update_action_later">Depois</string>
+    <string name="update_action_skip">Ignorar esta versão</string>
+    <string name="update_action_install">Instalar agora</string>
+    <string name="update_action_open_permissions">Abrir permissões</string>
+    <string name="update_action_retry">Tentar novamente</string>
+    <string name="update_up_to_date">Você já está na versão mais recente (%1$s).</string>
+    <string name="update_checking">Procurando atualizações…</string>
+    <string name="update_verifying">Verificando integridade do arquivo (SHA-256)…</string>
+    <string name="update_permission_prompt">Para concluir a atualização, permita que o Sintonia instale aplicativos desconhecidos nas configurações do Android.</string>
 
     <!-- Notificações -->
     <string name="notif_channel_sync">Sincronização</string>
