@@ -53,3 +53,36 @@ On Windows, you can optionally provision a standalone JDK 17 + Android SDK toolc
 ### Release Signing
 
 Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` in the project root and fill in your keystore path, alias, and passwords. `keystore.properties` and `*.jks` files are excluded from version control via `.gitignore`.
+
+## CI/CD & Automated Releases
+
+GitHub Actions workflows are configured under `.github/workflows/`:
+
+- **CI ([`ci.yml`](.github/workflows/ci.yml))**: Runs on every push and pull request to `main` (or manually). Executes unit tests (`testDebugUnitTest`), Android Lint (`lintDebug`), builds the debug APK (`assembleDebug`), and uploads test/lint reports and the debug APK as workflow artifacts.
+- **Release ([`release.yml`](.github/workflows/release.yml))**: Triggers automatically when pushing a version tag (`v*`, e.g. `v2.1.0`) or manually via **Actions → Release → Run workflow**. Runs unit tests, builds the release APK, generates a `.sha256` checksum, and publishes a GitHub Release with auto-generated release notes.
+
+### Creating a Release
+
+```bash
+git tag v2.1.0
+git push origin v2.1.0
+```
+
+### Signed Releases in GitHub Actions (Optional)
+
+To automatically sign release APKs in CI, add the following repository secrets under **Settings → Secrets and variables → Actions**:
+
+| Secret | Description |
+| --- | --- |
+| `KEYSTORE_BASE64` | Base64-encoded `.jks` keystore file |
+| `KEYSTORE_PASSWORD` | Keystore password (`storePassword`) |
+| `KEY_ALIAS` | Key alias (`keyAlias`) |
+| `KEY_PASSWORD` | Key password (`keyPassword`) |
+
+Encode your keystore on Windows PowerShell:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\to\sintonia-release.jks")) | Set-Clipboard
+```
+
+If these secrets are not configured, the release workflow still succeeds and publishes an unsigned release APK.
