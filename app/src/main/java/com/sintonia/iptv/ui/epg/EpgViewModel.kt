@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.sintonia.iptv.data.local.CategoryEntity
 import com.sintonia.iptv.data.local.ChannelEntity
 import com.sintonia.iptv.data.local.ContentType
+import com.sintonia.iptv.data.local.EpgReminderEntity
 import com.sintonia.iptv.data.local.ProgramEntity
 import com.sintonia.iptv.data.prefs.AppPreferences
 import com.sintonia.iptv.data.repository.CatalogRepository
@@ -78,6 +79,7 @@ data class EpgUiState(
     val programsByEpgId: Map<String, List<ProgramEntity>> = emptyMap(),
     val focusedProgram: SelectedEpgProgram? = null,
     val selectedProgram: SelectedEpgProgram? = null,
+    val upcomingReminders: List<EpgReminderEntity> = emptyList(),
     val reminderFeedback: String? = null,
     val isLoading: Boolean = true
 )
@@ -101,9 +103,13 @@ class EpgViewModel @Inject constructor(
     val focusedProgram: StateFlow<SelectedEpgProgram?> = _focusedProgram.asStateFlow()
 
     private var reloadJob: Job? = null
+    private var remindersJob: Job? = null
 
     init {
         reload(showSpinner = true)
+        viewModelScope.launch {
+            observeRemindersForActiveProvider()
+        }
         // Silently refresh EPG grid once when a catalog or EPG sync finishes
         viewModelScope.launch {
             combine(
@@ -179,17 +185,51 @@ class EpgViewModel @Inject constructor(
     }
 
     fun scheduleReminder(channel: ChannelEntity, program: ProgramEntity) {
-        val scheduled = reminderScheduler.scheduleReminder(
-            channelId = channel.streamId,
-            channelName = channel.name,
-            programTitle = program.title,
-            startEpochMs = program.startEpochMs
-        )
-        _uiState.update {
-            it.copy(
-                reminderFeedback = if (scheduled) "Lembrete agendado para 2 min antes do início."
-                else "Este programa já começou ou começa em menos de 2 minutos."
+        viewModelScope.launch {
+            val provider = providerRepository.getActiveProvider() ?: return@launch
+            val alreadyHad = _uiState.value.upcomingReminders.any {
+                it.channelStreamId == channel.streamId && it.startEpochMs == program.startEpochMs
+            }
+            val added = reminderScheduler.toggleReminder(
+                providerId = provider.id,
+                channelId = channel.streamId,
+                channelName = channel.name,
+                programTitle = program.title,
+                startEpochMs = program.startEpochMs
             )
+            _uiState.update {
+                it.copy(
+                    reminderFeedback = when {
+                        added -> "Lembrete agendado para 2 min antes do início."
+                        alreadyHad -> "Lembrete cancelado."
+                        else -> "Este programa já começou ou começa em menos de 2 minutos."
+                    }
+                )
+            }
+        }
+    }
+
+    fun cancelReminder(reminderId: Long) {
+        viewModelScope.launch {
+            reminderScheduler.cancelReminder(reminderId)
+        }
+    }
+
+    private suspend fun observeRemindersForActiveProvider() {
+        providerRepository.observeProviders().combine(preferences.settings) { providers, settings ->
+            settings.activeProviderId?.takeIf { id -> providers.any { it.id == id } }
+                ?: providers.firstOrNull()?.id
+        }.collect { pid ->
+            remindersJob?.cancel()
+            if (pid == null) {
+                _uiState.update { it.copy(upcomingReminders = emptyList()) }
+                return@collect
+            }
+            remindersJob = viewModelScope.launch {
+                reminderScheduler.observeUpcoming(pid).collect { list ->
+                    _uiState.update { it.copy(upcomingReminders = list) }
+                }
+            }
         }
     }
 

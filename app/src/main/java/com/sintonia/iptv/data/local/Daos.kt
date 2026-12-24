@@ -866,3 +866,51 @@ interface SearchDao {
     )
     suspend fun search(providerId: Long, ftsQuery: String, limit: Int = 80): List<SearchIndexFtsEntity>
 }
+
+@Dao
+interface EpgReminderDao {
+    @Query(
+        """
+        SELECT * FROM epg_reminders
+        WHERE providerId = :providerId AND isTriggered = 0 AND startEpochMs > :nowMs
+        ORDER BY startEpochMs ASC
+        """
+    )
+    fun observeUpcoming(providerId: Long, nowMs: Long): Flow<List<EpgReminderEntity>>
+
+    @Query(
+        """
+        SELECT * FROM epg_reminders
+        WHERE isTriggered = 0 AND startEpochMs > :nowMs
+        ORDER BY triggerAtEpochMs ASC
+        """
+    )
+    suspend fun getPendingAfter(nowMs: Long): List<EpgReminderEntity>
+
+    @Query("SELECT * FROM epg_reminders WHERE providerId = :providerId")
+    suspend fun getAllForProvider(providerId: Long): List<EpgReminderEntity>
+
+    @Query(
+        """
+        SELECT * FROM epg_reminders
+        WHERE providerId = :providerId AND channelStreamId = :channelStreamId AND startEpochMs = :startEpochMs
+        LIMIT 1
+        """
+    )
+    suspend fun find(providerId: Long, channelStreamId: Long, startEpochMs: Long): EpgReminderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(reminder: EpgReminderEntity): Long
+
+    @Query("UPDATE epg_reminders SET isTriggered = 1 WHERE id = :id")
+    suspend fun markTriggered(id: Long)
+
+    @Query("DELETE FROM epg_reminders WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM epg_reminders WHERE providerId = :providerId")
+    suspend fun deleteForProvider(providerId: Long)
+
+    @Query("DELETE FROM epg_reminders WHERE startEpochMs < :beforeEpochMs")
+    suspend fun prunePast(beforeEpochMs: Long)
+}

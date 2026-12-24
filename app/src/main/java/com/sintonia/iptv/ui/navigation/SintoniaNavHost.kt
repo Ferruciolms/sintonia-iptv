@@ -82,7 +82,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -98,6 +101,9 @@ import com.sintonia.iptv.data.repository.ProfileRepository
 import com.sintonia.iptv.data.repository.ProviderRepository
 import com.sintonia.iptv.player.PlayerScreen
 import com.sintonia.iptv.sync.ActiveSyncStatus
+import com.sintonia.iptv.sync.EpgReminderAlert
+import com.sintonia.iptv.sync.EpgReminderEventBus
+import com.sintonia.iptv.sync.EpgReminderScheduler
 import com.sintonia.iptv.sync.SyncScheduler
 import com.sintonia.iptv.sync.lan.LanSyncManager
 import com.sintonia.iptv.ui.components.UpdateDialog
@@ -182,6 +188,8 @@ class AppRootViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     private val lanSyncManager: LanSyncManager,
     private val appUpdateManager: AppUpdateManager,
+    private val reminderScheduler: EpgReminderScheduler,
+    private val reminderEventBus: EpgReminderEventBus,
     preferences: AppPreferences
 ) : ViewModel() {
 
@@ -190,6 +198,29 @@ class AppRootViewModel @Inject constructor(
             profileRepository.ensureDefaultProfile()
             lanSyncManager.ensureStartedIfEnabled()
             appUpdateManager.cleanupCachedApks()
+            reminderScheduler.rescheduleAllPending()
+        }
+        // In-app fallback ticker so reminders fire promptly on Fire TV / Android TV even if AlarmManager is delayed
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(15_000L)
+                if (reminderEventBus.isAppInForeground) {
+                    val due = runCatching { reminderScheduler.getDuePendingReminders() }.getOrDefault(emptyList())
+                    val next = due.firstOrNull()
+                    if (next != null) {
+                        reminderScheduler.markTriggered(next.id)
+                        reminderEventBus.emit(
+                            EpgReminderAlert(
+                                reminderId = next.id,
+                                channelId = next.channelStreamId,
+                                channelName = next.channelName,
+                                programTitle = next.programTitle,
+                                startEpochMs = next.startEpochMs
+                            )
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -219,6 +250,15 @@ class AppRootViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveSyncStatus())
 
     val updateState: StateFlow<AppUpdateUiState> = appUpdateManager.state
+    val activeReminderAlert: StateFlow<EpgReminderAlert?> = reminderEventBus.activeAlert
+
+    fun setAppForeground(inForeground: Boolean) {
+        reminderEventBus.isAppInForeground = inForeground
+    }
+
+    fun dismissReminderAlert(reminderId: Long) {
+        reminderEventBus.dismiss(reminderId)
+    }
 
     fun onAppReady() {
         viewModelScope.launch {
@@ -722,6 +762,97 @@ fun SintoniaAppShell(
             onDismiss = rootViewModel::dismissAppUpdateDialog,
             onRecheckPermission = rootViewModel::recheckAppUpdatePermission
         )
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> rootViewModel.setAppForeground(true)
+                Lifecycle.Event.ON_PAUSE -> rootViewModel.setAppForeground(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            rootViewModel.setAppForeground(false)
+        }
+    }
+
+    EpgReminderBannerHost(
+        alertFlow = rootViewModel.activeReminderAlert,
+        onWatchChannel = { alert ->
+            rootViewModel.dismissReminderAlert(alert.reminderId)
+            navController.navigate(Routes.playerLive(alert.channelId))
+        },
+        onDismiss = { alert ->
+            rootViewModel.dismissReminderAlert(alert.reminderId)
+        }
+    )
+}
+
+@Composable
+private fun EpgReminderBannerHost(
+    alertFlow: StateFlow<EpgReminderAlert?>,
+    onWatchChannel: (EpgReminderAlert) -> Unit,
+    onDismiss: (EpgReminderAlert) -> Unit
+) {
+    val alert by alertFlow.collectAsStateWithLifecycle()
+    val current = alert ?: return
+
+    LaunchedEffect(current.reminderId) {
+        kotlinx.coroutines.delay(30_000L)
+        onDismiss(current)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 24.dp, end = 24.dp, start = 24.dp),
+        contentAlignment = Alignment.TopEnd
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xF50E1118),
+            border = BorderStroke(1.5.dp, SintoniaColors.Success),
+            modifier = Modifier.width(340.dp)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Text(
+                    text = "Começa em breve",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = SintoniaColors.Success
+                )
+                Text(
+                    text = current.programTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = current.channelName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SintoniaColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    com.sintonia.iptv.ui.components.TvPrimaryButton(
+                        label = "Assistir",
+                        onClick = { onWatchChannel(current) }
+                    )
+                    com.sintonia.iptv.ui.components.TvSecondaryButton(
+                        label = "Dispensar",
+                        onClick = { onDismiss(current) }
+                    )
+                }
+            }
+        }
     }
 }
 

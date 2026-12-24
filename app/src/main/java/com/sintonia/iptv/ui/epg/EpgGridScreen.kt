@@ -1,6 +1,10 @@
 package com.sintonia.iptv.ui.epg
 
+import android.Manifest
 import android.content.res.Configuration
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -44,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +69,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.sintonia.iptv.SintoniaImages
 import com.sintonia.iptv.data.local.ChannelEntity
+import com.sintonia.iptv.data.local.EpgReminderEntity
+import com.sintonia.iptv.sync.EpgReminderScheduler
 import com.sintonia.iptv.data.local.ProgramEntity
 import com.sintonia.iptv.ui.components.CategoryPill
 import com.sintonia.iptv.ui.components.CategorySidebar
@@ -94,9 +102,17 @@ fun EpgGridScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isTv = LocalIsTv.current
+    val context = LocalContext.current
     val isPhoneLandscape = !isTv && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val showSidebar = isTv || isPhoneLandscape
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showRemindersDialog by remember { mutableStateOf(false) }
+    val remindedKeys = remember(state.upcomingReminders) {
+        state.upcomingReminders.map { it.channelStreamId to it.startEpochMs }.toSet()
+    }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
 
     // Keep red "Now" line live every 60 seconds
     LaunchedEffect(Unit) {
@@ -194,6 +210,11 @@ fun EpgGridScreen(
                     icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     onClick = { viewModel.shiftHours(EpgWindowHelper.STEP_HOURS) }
                 )
+                TvSecondaryButton(
+                    label = if (state.upcomingReminders.isEmpty()) "Lembretes" else "Lembretes (${state.upcomingReminders.size})",
+                    icon = Icons.Rounded.NotificationsActive,
+                    onClick = { showRemindersDialog = true }
+                )
             }
 
             Spacer(Modifier.height(10.dp))
@@ -266,6 +287,7 @@ fun EpgGridScreen(
                             EpgWindowChannelRow(
                                 channel = channel,
                                 programs = programs,
+                                remindedKeys = remindedKeys,
                                 trackWidth = trackWidth,
                                 windowStartMs = state.windowStartEpochMs,
                                 windowEndMs = state.windowEndEpochMs,
@@ -285,9 +307,11 @@ fun EpgGridScreen(
     }
 
     state.selectedProgram?.let { selected ->
+        val isReminded = (selected.channel.streamId to selected.program.startEpochMs) in remindedKeys
         EpgProgramDetailDialog(
             selected = selected,
             nowMs = nowMs,
+            hasReminder = isReminded,
             reminderFeedback = state.reminderFeedback,
             onWatchLive = {
                 viewModel.dismissProgram()
@@ -305,8 +329,27 @@ fun EpgGridScreen(
                     selected.program.title
                 )
             },
-            onRemind = { viewModel.scheduleReminder(selected.channel, selected.program) },
+            onRemind = {
+                if (!isReminded && !isTv && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !EpgReminderScheduler.canPostNotifications(context)
+                ) {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                viewModel.scheduleReminder(selected.channel, selected.program)
+            },
             onDismiss = viewModel::dismissProgram
+        )
+    }
+
+    if (showRemindersDialog) {
+        EpgRemindersListDialog(
+            reminders = state.upcomingReminders,
+            onWatchChannel = { channelId ->
+                showRemindersDialog = false
+                onPlayLive(channelId)
+            },
+            onCancelReminder = viewModel::cancelReminder,
+            onDismiss = { showRemindersDialog = false }
         )
     }
 }
@@ -374,6 +417,7 @@ private fun IsolatedFocusedProgramBanner(
 private fun EpgWindowChannelRow(
     channel: ChannelEntity,
     programs: List<ProgramEntity>,
+    remindedKeys: Set<Pair<Long, Long>>,
     trackWidth: Dp,
     windowStartMs: Long,
     windowEndMs: Long,
@@ -473,6 +517,7 @@ private fun EpgWindowChannelRow(
                         program = prog,
                         isLiveNow = isLiveNow,
                         hasCatchup = channel.hasCatchup && prog.startEpochMs < nowMs,
+                        hasReminder = (channel.streamId to prog.startEpochMs) in remindedKeys,
                         onFocused = { onProgramFocused(prog) },
                         onClick = { onProgramClick(prog) },
                         modifier = Modifier
@@ -502,6 +547,7 @@ private fun EpgProgramCell(
     program: ProgramEntity,
     isLiveNow: Boolean,
     hasCatchup: Boolean,
+    hasReminder: Boolean,
     onFocused: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -553,6 +599,14 @@ private fun EpgProgramCell(
                     modifier = Modifier.size(11.dp)
                 )
             }
+            if (hasReminder) {
+                Icon(
+                    imageVector = Icons.Rounded.NotificationsActive,
+                    contentDescription = "Lembrete ativo",
+                    tint = if (focused) Color.Black else SintoniaColors.Success,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
         }
     }
 }
@@ -561,6 +615,7 @@ private fun EpgProgramCell(
 private fun EpgProgramDetailDialog(
     selected: SelectedEpgProgram,
     nowMs: Long,
+    hasReminder: Boolean,
     reminderFeedback: String?,
     onWatchLive: () -> Unit,
     onWatchCatchup: () -> Unit,
@@ -616,15 +671,103 @@ private fun EpgProgramDetailDialog(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    if (isFuture) {
+                    if (isFuture || hasReminder) {
                         TvSecondaryButton(
-                            label = "Lembrar (2 min antes)",
+                            label = if (hasReminder) "Cancelar lembrete" else "Lembrar (2 min antes)",
                             icon = Icons.Rounded.NotificationsActive,
+                            iconTint = if (hasReminder) SintoniaColors.LiveRed else SintoniaColors.Success,
                             onClick = onRemind,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpgRemindersListDialog(
+    reminders: List<EpgReminderEntity>,
+    onWatchChannel: (Long) -> Unit,
+    onCancelReminder: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = SintoniaColors.SurfaceGlass,
+            border = BorderStroke(1.dp, SintoniaColors.Border)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp)
+            ) {
+                Text(
+                    text = "Lembretes agendados",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White
+                )
+                if (reminders.isEmpty()) {
+                    Text(
+                        text = "Nenhum lembrete futuro agendado.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SintoniaColors.TextSecondary
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(reminders, key = { it.id }) { reminder ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SintoniaColors.SurfaceElevated,
+                                border = BorderStroke(1.dp, SintoniaColors.Border)
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = reminder.programTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${reminder.channelName} • ${Formatters.formatTime(reminder.startEpochMs)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = SintoniaColors.TextSecondary
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TvSecondaryButton(
+                                            label = "Assistir",
+                                            icon = Icons.Rounded.PlayArrow,
+                                            onClick = { onWatchChannel(reminder.channelStreamId) }
+                                        )
+                                        TvSecondaryButton(
+                                            label = "Cancelar",
+                                            icon = Icons.Rounded.Delete,
+                                            iconTint = SintoniaColors.LiveRed,
+                                            onClick = { onCancelReminder(reminder.id) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                TvSecondaryButton(
+                    label = "Fechar",
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
