@@ -1,5 +1,7 @@
 package com.sintonia.iptv.player
 
+import com.sintonia.iptv.domain.catalog.ChannelVariant
+
 enum class RecoveryActionType {
     RETRY_SAME_STREAM,
     SWITCH_FORMAT,
@@ -75,5 +77,55 @@ object StreamResiliencePolicy {
             durationMinutes = durationMin,
             title = programTitle?.takeIf { it.isNotBlank() } ?: channelName
         )
+    }
+
+    /**
+     * Picks the best untested fallback variant when the current stream fails to decode video
+     * (e.g. 4K or H.265/HEVC on a 1080p-only TV stick).
+     * Prefers non-4K/8K and non-H265/HEVC variants sorted from highest to lowest quality score.
+     */
+    fun selectBestCompatibleVariant(
+        variants: List<ChannelVariant>,
+        failedVariantIds: Set<Long>,
+        currentStreamId: Long
+    ): ChannelVariant? {
+        val candidates = variants.filter {
+            it.channel.streamId != currentStreamId && it.channel.streamId !in failedVariantIds
+        }
+        if (candidates.isEmpty()) return null
+        return candidates.sortedWith(
+            compareByDescending<ChannelVariant> { !isHighRiskForLowPerfStick(it.qualityLabel) }
+                .thenByDescending { it.qualityScore }
+        ).firstOrNull()
+    }
+
+    fun isHighRiskForLowPerfStick(label: String): Boolean {
+        val upper = label.uppercase()
+        return upper.contains("4K") || upper.contains("8K") || upper.contains("UHD") ||
+            upper.contains("H265") || upper.contains("H.265") || upper.contains("HEVC")
+    }
+
+    fun buildUnsupportedVideoMessage(
+        videoWidth: Int,
+        videoHeight: Int,
+        mimeType: String?,
+        title: String
+    ): String {
+        val upperTitle = title.uppercase()
+        val is4k = videoWidth >= 3000 || videoHeight >= 1800 ||
+            upperTitle.contains("4K") || upperTitle.contains("UHD") || upperTitle.contains("2160")
+        val isHevc = mimeType?.contains("hevc", ignoreCase = true) == true ||
+            mimeType?.contains("hvc1", ignoreCase = true) == true ||
+            upperTitle.contains("H265") || upperTitle.contains("H.265") || upperTitle.contains("HEVC")
+        return when {
+            is4k -> {
+                val res = if (videoWidth > 0 && videoHeight > 0) " (${videoWidth}x${videoHeight})" else ""
+                "Este vídeo está em 4K$res e não é suportado pelo hardware deste dispositivo. Escolha uma versão FHD ou HD."
+            }
+            isHevc ->
+                "Este vídeo usa codec H.265 (HEVC) não suportado por este dispositivo. Escolha uma versão H.264 / FHD / HD."
+            else ->
+                "Sem imagem de vídeo: codec ou resolução não suportado por este dispositivo. Tente outra qualidade."
+        }
     }
 }

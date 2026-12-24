@@ -1,7 +1,10 @@
 package com.sintonia.iptv.player
 
+import com.sintonia.iptv.data.local.ChannelEntity
+import com.sintonia.iptv.domain.catalog.ChannelVariant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamResiliencePolicyTest {
@@ -66,5 +69,47 @@ class StreamResiliencePolicyTest {
         assertEquals(now - 60_000L, req.startEpochMs)
         assertEquals(46, req.durationMinutes)
         assertEquals("Jornal", req.title)
+    }
+
+    @Test
+    fun `prefers non-4K and non-HEVC variant for low-perf stick fallback`() {
+        fun ch(id: Long, name: String) = ChannelEntity(
+            providerId = 1L, streamId = id, channelNumber = id.toInt(),
+            name = name, logoUrl = "", categoryId = "1", epgChannelId = "",
+            normalizedName = name.lowercase(), hasCatchup = false, catchupDays = 0
+        )
+        val variants = listOf(
+            ChannelVariant(ch(1L, "Globo 4K"), "4K", 500),
+            ChannelVariant(ch(2L, "Globo FHD H265"), "FHD H265", 420),
+            ChannelVariant(ch(3L, "Globo FHD"), "FHD", 400),
+            ChannelVariant(ch(4L, "Globo HD"), "HD", 300)
+        )
+        val chosen = StreamResiliencePolicy.selectBestCompatibleVariant(
+            variants = variants,
+            failedVariantIds = setOf(1L),
+            currentStreamId = 1L
+        )
+        assertEquals(3L, chosen?.channel?.streamId)
+        assertEquals("FHD", chosen?.qualityLabel)
+    }
+
+    @Test
+    fun `builds clear message for unsupported 4K and HEVC video`() {
+        val msg4k = StreamResiliencePolicy.buildUnsupportedVideoMessage(
+            videoWidth = 3840,
+            videoHeight = 2160,
+            mimeType = "video/hevc",
+            title = "Virtuosas 4K"
+        )
+        assertTrue(msg4k.contains("4K"))
+        assertTrue(msg4k.contains("3840x2160"))
+
+        val msgHevc = StreamResiliencePolicy.buildUnsupportedVideoMessage(
+            videoWidth = 1920,
+            videoHeight = 1080,
+            mimeType = "video/hevc",
+            title = "Canal FHD H265"
+        )
+        assertTrue(msgHevc.contains("H.265"))
     }
 }

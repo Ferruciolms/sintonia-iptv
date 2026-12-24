@@ -342,9 +342,14 @@ fun PlayerScreen(
         if (hasRenderedFirstFrame || isBuffering || state.errorMessage != null || state.reconnectMessage != null) {
             return@LaunchedEffect
         }
-        delay(7_000L)
+        delay(4_500L)
         if (!hasRenderedFirstFrame && player.playbackState == Player.STATE_READY) {
-            viewModel.onPlaybackError("Sem imagem de vídeo (codec H.265/4K ou perfil pode não ser suportado neste dispositivo).")
+            val fmt = player.videoFormat
+            viewModel.onUnsupportedVideoCodecOrResolution(
+                videoWidth = fmt?.width ?: 0,
+                videoHeight = fmt?.height ?: 0,
+                mimeType = fmt?.sampleMimeType
+            )
         }
     }
 
