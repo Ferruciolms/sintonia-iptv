@@ -117,7 +117,6 @@ class SettingsViewModel @Inject constructor(
         preferences.settings,
         providerRepository.observeProviders(),
         syncScheduler.observeGlobalSyncStatus(),
-        syncScheduler.observeManualSyncStatus(),
         appUpdateManager.state,
         toast
     ) { settings, providers, syncStatus, updateState, msg ->
