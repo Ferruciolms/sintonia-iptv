@@ -28,7 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.sintonia.iptv.ui.components.SintoniaTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -337,7 +337,7 @@ fun LanSyncScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = SintoniaColors.TextSecondary
                     )
-                    OutlinedTextField(
+                    SintoniaTextField(
                         value = pinInput,
                         onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pinInput = it },
                         label = { Text("Código de 6 dígitos") },

@@ -14,7 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.sintonia.iptv.ui.components.SintoniaTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,7 +67,7 @@ fun ManualEpgMapperDialog(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                OutlinedTextField(
+                SintoniaTextField(
                     value = query,
                     onValueChange = { query = it },
                     label = { Text("Filtrar ID do guia XMLTV") },

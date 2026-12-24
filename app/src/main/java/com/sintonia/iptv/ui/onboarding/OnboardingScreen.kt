@@ -18,7 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.sintonia.iptv.ui.components.SintoniaTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -200,7 +200,7 @@ fun OnboardingScreen(
                 }
 
                 if (selectedTab == 0) {
-                    OutlinedTextField(
+                    SintoniaTextField(
                         value = profileName,
                         onValueChange = { profileName = it },
                         label = { Text("Nome do perfil (opcional)") },
@@ -209,7 +209,7 @@ fun OnboardingScreen(
                         enabled = !state.isBusy,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    SintoniaTextField(
                         value = serverUrl,
                         onValueChange = { serverUrl = it },
                         label = { Text("URL do servidor (ex: http://servidor:8080)") },
@@ -218,7 +218,7 @@ fun OnboardingScreen(
                         enabled = !state.isBusy,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    SintoniaTextField(
                         value = username,
                         onValueChange = { username = it },
                         label = { Text("Usuário") },
@@ -227,7 +227,7 @@ fun OnboardingScreen(
                         enabled = !state.isBusy,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    SintoniaTextField(
                         value = password,
                         onValueChange = { password = it },
                         label = { Text("Senha") },
@@ -238,7 +238,7 @@ fun OnboardingScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
-                    OutlinedTextField(
+                    SintoniaTextField(
                         value = m3uName,
                         onValueChange = { m3uName = it },
                         label = { Text("Nome do perfil") },
@@ -247,7 +247,7 @@ fun OnboardingScreen(
                         enabled = !state.isBusy,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    SintoniaTextField(
                         value = m3uUrl,
                         onValueChange = { m3uUrl = it },
                         label = { Text("URL da lista M3U") },
@@ -256,7 +256,7 @@ fun OnboardingScreen(
                         enabled = !state.isBusy,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    SintoniaTextField(
                         value = epgUrl,
                         onValueChange = { epgUrl = it },
                         label = { Text("URL do EPG XMLTV (opcional)") },

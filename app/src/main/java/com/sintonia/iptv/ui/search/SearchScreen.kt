@@ -34,7 +34,7 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.sintonia.iptv.ui.components.SintoniaTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -250,7 +250,7 @@ fun SearchScreen(
     ) {
         Text("Busca universal", style = MaterialTheme.typography.headlineSmall, color = Color.White)
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
+        SintoniaTextField(
             value = state.query,
             onValueChange = { viewModel.onQueryChange(it) },
             placeholder = { Text("Canais, filmes, séries, programação EPG, elenco…") },
