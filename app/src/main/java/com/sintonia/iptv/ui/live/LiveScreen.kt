@@ -750,20 +750,35 @@ private fun LiveMiniPreviewBox(
     playerFactory: PlayerFactory,
     modifier: Modifier = Modifier
 ) {
-    val player = remember(stream.url) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // Reuse a single ExoPlayer instance so switching preview channels never holds 2 hardware decoders on TV sticks
+    val player = remember(stream.userAgent, stream.referrer) {
         playerFactory.createPlayer(
             isLive = true,
             userAgent = stream.userAgent,
             referrer = stream.referrer
         ).apply {
             volume = 0.5f
-            setMediaItem(playerFactory.buildMediaItem(stream.url, stream.title))
-            playWhenReady = true
-            prepare()
         }
     }
-    DisposableEffect(player) {
-        onDispose { player.release() }
+    LaunchedEffect(player, stream.url) {
+        player.stop()
+        player.setMediaItem(playerFactory.buildMediaItem(stream.url, stream.title))
+        player.playWhenReady = true
+        player.prepare()
+    }
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                player.stop()
+                player.clearMediaItems()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            player.release()
+        }
     }
     AndroidView(
         factory = { ctx ->

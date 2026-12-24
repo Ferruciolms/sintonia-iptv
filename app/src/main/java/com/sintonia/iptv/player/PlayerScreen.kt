@@ -196,6 +196,7 @@ fun PlayerScreen(
 
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
+    var hasRenderedFirstFrame by remember { mutableStateOf(false) }
     var isSeekableStream by remember { mutableStateOf(false) }
     var hasVodDuration by remember { mutableStateOf(false) }
     var currentTracks by remember { mutableStateOf(Tracks.EMPTY) }
@@ -256,6 +257,7 @@ fun PlayerScreen(
         val player = exoPlayer ?: return@LaunchedEffect
         val activeStream = stream ?: return@LaunchedEffect
         isBuffering = true
+        hasRenderedFirstFrame = false
         hasVodDuration = false
         player.stop()
         player.setMediaItem(viewModel.playerFactory.buildMediaItem(activeStream.url, activeStream.title))
@@ -299,6 +301,10 @@ fun PlayerScreen(
                 }
             }
 
+            override fun onRenderedFirstFrame() {
+                hasRenderedFirstFrame = true
+            }
+
             override fun onTracksChanged(tracks: Tracks) {
                 currentTracks = tracks
             }
@@ -327,6 +333,18 @@ fun PlayerScreen(
         if (isPlaying && state.currentChannel != null) {
             delay(2_000L)
             viewModel.saveProgress(0L, 0L)
+        }
+    }
+
+    // Detect silent black-screen decoding failures (e.g. unsupported HEVC Main10 / 4K profile on TV sticks)
+    LaunchedEffect(exoPlayer, stream?.url, state.retryNonce, hasRenderedFirstFrame, isBuffering, state.errorMessage, state.reconnectMessage) {
+        val player = exoPlayer ?: return@LaunchedEffect
+        if (hasRenderedFirstFrame || isBuffering || state.errorMessage != null || state.reconnectMessage != null) {
+            return@LaunchedEffect
+        }
+        delay(7_000L)
+        if (!hasRenderedFirstFrame && player.playbackState == Player.STATE_READY) {
+            viewModel.onPlaybackError("Sem imagem de vídeo (codec H.265/4K ou perfil pode não ser suportado neste dispositivo).")
         }
     }
 

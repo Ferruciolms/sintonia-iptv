@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.sintonia.iptv.DeviceProfileDetector
@@ -47,33 +48,37 @@ class PlayerFactory @Inject constructor(
             .setBufferDurationsMs(
                 if (isLive) bufferProfile.liveMinMs else bufferProfile.vodMinMs,
                 if (isLive) {
-                    if (isLowPerf) bufferProfile.liveMaxMs.coerceAtMost(25_000) else bufferProfile.liveMaxMs
+                    if (isLowPerf) bufferProfile.liveMaxMs.coerceAtMost(30_000) else bufferProfile.liveMaxMs
                 } else {
-                    if (isLowPerf) bufferProfile.vodMaxMs.coerceAtMost(45_000) else bufferProfile.vodMaxMs
+                    if (isLowPerf) bufferProfile.vodMaxMs.coerceAtMost(60_000) else bufferProfile.vodMaxMs
                 },
                 if (isLive) bufferProfile.livePlaybackMs else bufferProfile.vodPlaybackMs,
                 if (isLive) bufferProfile.liveRebufferMs else bufferProfile.vodRebufferMs
             )
 
-        // Cap ExoPlayer RAM buffer on 1-2GB Android TV sticks to prevent OOM kills during high-bitrate streams
+        // Cap ExoPlayer RAM buffer on 1-2GB Android TV sticks while leaving headroom for 4K / high-bitrate HEVC
         if (isLowPerf) {
             loadControlBuilder
-                .setTargetBufferBytes(if (isLive) 20 * 1024 * 1024 else 28 * 1024 * 1024)
+                .setTargetBufferBytes(if (isLive) 32 * 1024 * 1024 else 48 * 1024 * 1024)
                 .setPrioritizeTimeOverSizeThresholds(false)
         }
 
         val loadControl = loadControlBuilder.build()
+
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
 
         val audioAttributes = AudioAttributes.Builder()
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .setUsage(C.USAGE_MEDIA)
             .build()
 
-        return ExoPlayer.Builder(context)
+        return ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
+            .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
             .build()
     }
 
