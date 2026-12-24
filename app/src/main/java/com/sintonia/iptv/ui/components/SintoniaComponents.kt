@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LiveTv
@@ -35,24 +37,38 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -719,6 +735,232 @@ object Formatters {
             diffMin < 60 -> "há $diffMin min"
             diffMin < 24 * 60 -> "há ${diffMin / 60} h"
             else -> "há ${diffMin / (24 * 60)} d"
+        }
+    }
+}
+
+/**
+ * TV-safe text input wrapper.
+ * On touch devices (phone/tablet), behaves identically to [OutlinedTextField].
+ * On Android TV / Fire TV Stick, D-pad focus rests on a focusable preview surface without
+ * popping up the full-screen keyboard — the IME only opens when the user presses OK/Enter or clicks it.
+ */
+@Composable
+fun SintoniaTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    label: @Composable (() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    singleLine: Boolean = true,
+    shape: Shape = RoundedCornerShape(12.dp),
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None
+) {
+    val isTv = LocalIsTv.current
+    if (!isTv) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            enabled = enabled,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            singleLine = singleLine,
+            shape = shape,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            visualTransformation = visualTransformation
+        )
+        return
+    }
+
+    var isEditing by remember { mutableStateOf(false) }
+    var restoreWrapperFocus by remember { mutableStateOf(false) }
+    val wrapperFocusRequester = remember { FocusRequester() }
+    val editorFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun finishEditing() {
+        keyboardController?.hide()
+        isEditing = false
+        restoreWrapperFocus = true
+    }
+
+    LaunchedEffect(isEditing, restoreWrapperFocus) {
+        if (isEditing) {
+            runCatching { editorFocusRequester.requestFocus() }
+            keyboardController?.show()
+        } else if (restoreWrapperFocus) {
+            restoreWrapperFocus = false
+            runCatching { wrapperFocusRequester.requestFocus() }
+        }
+    }
+
+    if (isEditing) {
+        var hadFocus by remember { mutableStateOf(false) }
+        val wrappedActions = KeyboardActions(
+            onDone = {
+                keyboardActions.onDone?.invoke(this)
+                finishEditing()
+            },
+            onGo = {
+                keyboardActions.onGo?.invoke(this)
+                finishEditing()
+            },
+            onNext = {
+                keyboardActions.onNext?.invoke(this)
+                finishEditing()
+            },
+            onPrevious = {
+                keyboardActions.onPrevious?.invoke(this)
+                finishEditing()
+            },
+            onSearch = {
+                keyboardActions.onSearch?.invoke(this)
+                finishEditing()
+            },
+            onSend = {
+                keyboardActions.onSend?.invoke(this)
+                finishEditing()
+            }
+        )
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier
+                .focusRequester(editorFocusRequester)
+                .onFocusChanged { state ->
+                    if (state.isFocused) {
+                        hadFocus = true
+                    } else if (hadFocus) {
+                        hadFocus = false
+                        keyboardController?.hide()
+                        isEditing = false
+                    }
+                }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type == KeyEventType.KeyUp &&
+                        (keyEvent.key == Key.Back || keyEvent.key == Key.Escape)
+                    ) {
+                        finishEditing()
+                        true
+                    } else {
+                        false
+                    }
+                },
+            enabled = enabled,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            singleLine = singleLine,
+            shape = shape,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = wrappedActions,
+            visualTransformation = visualTransformation
+        )
+    } else {
+        val interactionSource = remember { MutableInteractionSource() }
+        val isFocused by interactionSource.collectIsFocusedAsState()
+        val isPassword = visualTransformation is PasswordVisualTransformation
+        val displayValue = if (isPassword && value.isNotEmpty()) "•".repeat(value.length.coerceAtMost(24)) else value
+
+        Surface(
+            shape = shape,
+            color = SintoniaColors.SurfaceElevated.copy(alpha = if (enabled) 0.72f else 0.4f),
+            border = BorderStroke(
+                width = if (isFocused) 2.dp else 1.dp,
+                color = when {
+                    isFocused -> SintoniaColors.FocusRing
+                    !enabled -> SintoniaColors.Border.copy(alpha = 0.4f)
+                    else -> SintoniaColors.Border
+                }
+            ),
+            modifier = modifier
+                .focusRequester(wrapperFocusRequester)
+                .onPreviewKeyEvent { keyEvent ->
+                    if (enabled && keyEvent.type == KeyEventType.KeyUp &&
+                        (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                    ) {
+                        isEditing = true
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = { isEditing = true }
+                )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                if (leadingIcon != null) {
+                    Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                        leadingIcon()
+                    }
+                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (label != null) {
+                        Box {
+                            androidx.compose.material3.ProvideTextStyle(
+                                MaterialTheme.typography.labelSmall.copy(
+                                    color = if (isFocused) SintoniaColors.FocusRing else SintoniaColors.TextSecondary
+                                )
+                            ) {
+                                label()
+                            }
+                        }
+                    }
+                    if (displayValue.isNotEmpty()) {
+                        Text(
+                            text = displayValue,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (enabled) Color.White else SintoniaColors.TextMuted,
+                            maxLines = if (singleLine) 1 else 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (placeholder != null) {
+                        androidx.compose.material3.ProvideTextStyle(
+                            MaterialTheme.typography.bodyLarge.copy(color = SintoniaColors.TextMuted)
+                        ) {
+                            placeholder()
+                        }
+                    } else if (label == null) {
+                        Text(
+                            text = " ",
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+                if (isFocused && enabled) {
+                    Text(
+                        text = "OK p/ editar",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SintoniaColors.TextSecondary
+                    )
+                }
+                if (trailingIcon != null) {
+                    trailingIcon()
+                }
+            }
         }
     }
 }

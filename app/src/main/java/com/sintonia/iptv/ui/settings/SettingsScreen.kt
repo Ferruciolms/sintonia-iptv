@@ -29,7 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.sintonia.iptv.ui.components.SintoniaTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -555,14 +555,14 @@ fun SettingsScreen(
                         )
                     }
                 }
-                OutlinedTextField(
+                SintoniaTextField(
                     value = extraEpgName,
                     onValueChange = { extraEpgName = it },
                     label = { Text("Nome da fonte EPG (ex: Brasil XMLTV)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                SintoniaTextField(
                     value = extraEpgUrl,
                     onValueChange = { extraEpgUrl = it },
                     label = { Text("URL XMLTV (.xml ou .xml.gz)") },
@@ -583,7 +583,7 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = SintoniaColors.Border)
 
-                OutlinedTextField(
+                SintoniaTextField(
                     value = uaInput,
                     onValueChange = { uaInput = it },
                     label = { Text("User-Agent") },

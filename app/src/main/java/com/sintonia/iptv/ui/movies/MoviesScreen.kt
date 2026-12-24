@@ -45,7 +45,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.sintonia.iptv.ui.components.SintoniaTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -781,7 +781,7 @@ fun CollectionPickerDialog(
                         onClick = { onToggle(col.uuid) }
                     )
                 }
-                OutlinedTextField(
+                SintoniaTextField(
                     value = newName,
                     onValueChange = { newName = it },
                     label = { Text("Nova coleção") },

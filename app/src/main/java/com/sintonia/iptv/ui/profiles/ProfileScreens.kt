@@ -36,7 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.sintonia.iptv.ui.components.SintoniaTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -349,7 +349,7 @@ fun ProfileManagerScreen(
                         modifier = Modifier.padding(18.dp)
                     ) {
                         Text("Novo perfil", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                        OutlinedTextField(
+                        SintoniaTextField(
                             value = newName,
                             onValueChange = { newName = it },
                             label = { Text("Nome do perfil") },

@@ -34,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -269,7 +268,7 @@ fun MobileCategoryDropdown(
                 Text("Categorias • $title", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Spacer(Modifier.height(10.dp))
                 if (items.size > 10) {
-                    OutlinedTextField(
+                    SintoniaTextField(
                         value = filterQuery,
                         onValueChange = { filterQuery = it },
                         placeholder = { Text("Filtrar categorias…") },
