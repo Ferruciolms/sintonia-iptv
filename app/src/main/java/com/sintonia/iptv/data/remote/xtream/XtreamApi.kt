@@ -16,14 +16,6 @@ interface XtreamApi {
         @Query("password") password: String
     ): XtreamAuthResponse
 
-    @GET
-    suspend fun getCategories(
-        @Url url: String,
-        @Query("username") username: String,
-        @Query("password") password: String,
-        @Query("action") action: String
-    ): List<XtreamCategoryDto>
-
     @Streaming
     @GET
     suspend fun downloadCategories(
@@ -33,14 +25,6 @@ interface XtreamApi {
         @Query("action") action: String
     ): ResponseBody
 
-    @GET
-    suspend fun getLiveStreams(
-        @Url url: String,
-        @Query("username") username: String,
-        @Query("password") password: String,
-        @Query("action") action: String = "get_live_streams"
-    ): List<XtreamLiveStreamDto>
-
     @Streaming
     @GET
     suspend fun downloadLiveStreams(
@@ -49,14 +33,6 @@ interface XtreamApi {
         @Query("password") password: String,
         @Query("action") action: String = "get_live_streams"
     ): ResponseBody
-
-    @GET
-    suspend fun getVodStreams(
-        @Url url: String,
-        @Query("username") username: String,
-        @Query("password") password: String,
-        @Query("action") action: String = "get_vod_streams"
-    ): List<XtreamVodStreamDto>
 
     @Streaming
     @GET
@@ -75,14 +51,6 @@ interface XtreamApi {
         @Query("action") action: String = "get_vod_info",
         @Query("vod_id") vodId: Long
     ): XtreamVodInfoResponse
-
-    @GET
-    suspend fun getSeries(
-        @Url url: String,
-        @Query("username") username: String,
-        @Query("password") password: String,
-        @Query("action") action: String = "get_series"
-    ): List<XtreamSeriesDto>
 
     @Streaming
     @GET

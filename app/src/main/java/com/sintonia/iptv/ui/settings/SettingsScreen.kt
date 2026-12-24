@@ -110,7 +110,7 @@ class SettingsViewModel @Inject constructor(
     val uiState: StateFlow<SettingsUiState> = combine(
         preferences.settings,
         providerRepository.observeProviders(),
-        syncScheduler.observeManualSyncStatus(),
+        syncScheduler.observeGlobalSyncStatus(),
         toast
     ) { settings, providers, syncStatus, msg ->
         val activeId = settings.activeProviderId ?: providers.firstOrNull()?.id
