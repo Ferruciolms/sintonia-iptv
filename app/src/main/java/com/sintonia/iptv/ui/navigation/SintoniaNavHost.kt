@@ -1,0 +1,846 @@
+package com.sintonia.iptv.ui.navigation
+
+import android.content.res.Configuration
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.sintonia.iptv.data.local.ContentType
+import com.sintonia.iptv.data.prefs.AppPreferences
+import com.sintonia.iptv.data.repository.ProfileRepository
+import com.sintonia.iptv.data.repository.ProviderRepository
+import com.sintonia.iptv.player.PlayerScreen
+import com.sintonia.iptv.sync.ActiveSyncStatus
+import com.sintonia.iptv.sync.SyncScheduler
+import com.sintonia.iptv.sync.lan.LanSyncManager
+import com.sintonia.iptv.ui.epg.EpgGridScreen
+import com.sintonia.iptv.ui.favorites.FavoritesScreen
+import com.sintonia.iptv.ui.home.HomeScreen
+import com.sintonia.iptv.ui.live.LiveScreen
+import com.sintonia.iptv.ui.movies.MovieDetailScreen
+import com.sintonia.iptv.ui.movies.MoviesScreen
+import com.sintonia.iptv.ui.onboarding.OnboardingScreen
+import com.sintonia.iptv.ui.profiles.ProfileManagerScreen
+import com.sintonia.iptv.ui.profiles.ProfilePickerScreen
+import com.sintonia.iptv.ui.search.SearchScreen
+import com.sintonia.iptv.ui.series.SeriesDetailScreen
+import com.sintonia.iptv.ui.series.SeriesScreen
+import com.sintonia.iptv.ui.settings.CategoryManagerScreen
+import com.sintonia.iptv.ui.settings.LanSyncScreen
+import com.sintonia.iptv.ui.settings.SettingsScreen
+import com.sintonia.iptv.ui.theme.LocalIsTv
+import com.sintonia.iptv.ui.theme.SintoniaColors
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+enum class TopDestination(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    val showInPhoneBottomBar: Boolean
+) {
+    HOME("home", "Início", Icons.Rounded.Home, true),
+    LIVE("live", "Ao vivo", Icons.Rounded.LiveTv, true),
+    EPG("epg", "Guia", Icons.Rounded.CalendarMonth, true),
+    MOVIES("movies", "Filmes", Icons.Rounded.Movie, true),
+    SERIES("series", "Séries", Icons.Rounded.Tv, true),
+    SEARCH("search", "Busca", Icons.Rounded.Search, false),
+    FAVORITES("favorites", "Biblioteca", Icons.Rounded.Favorite, false),
+    SETTINGS("settings", "Ajustes", Icons.Rounded.Settings, false)
+}
+
+object Routes {
+    const val ONBOARDING = "onboarding?canCancel={canCancel}"
+    const val PROFILE_PICKER = "profiles/picker"
+    const val PROFILE_MANAGER = "profiles/manage"
+    const val CATEGORY_MANAGER = "settings/categories"
+    const val LAN_SYNC = "settings/lan_sync"
+    const val MOVIE_DETAIL = "movie/{id}"
+    const val SERIES_DETAIL = "series/{id}"
+    const val PLAYER = "player/{type}/{id}?seriesId={seriesId}&catchupStart={catchupStart}&catchupDur={catchupDur}&catchupTitle={catchupTitle}"
+
+    fun onboarding(canCancel: Boolean) = "onboarding?canCancel=$canCancel"
+    fun movieDetail(id: Long) = "movie/$id"
+    fun seriesDetail(id: Long) = "series/$id"
+    fun playerLive(id: Long) = "player/${ContentType.LIVE}/$id"
+    fun playerCatchup(id: Long, startMs: Long, durationMin: Int, title: String) =
+        "player/${ContentType.LIVE}/$id?catchupStart=$startMs&catchupDur=$durationMin&catchupTitle=${Uri.encode(title)}"
+    fun playerMovie(id: Long) = "player/${ContentType.MOVIE}/$id"
+    fun playerEpisode(episodeId: Long, seriesId: Long) = "player/${ContentType.EPISODE}/$episodeId?seriesId=$seriesId"
+}
+
+sealed interface AppBootstrapState {
+    data object Loading : AppBootstrapState
+    data object NeedsOnboarding : AppBootstrapState
+    data class Ready(
+        val activeProviderId: Long,
+        val autoLaunchChannelId: Long? = null,
+        val activeProfileName: String = "Principal",
+        val shouldShowProfilePicker: Boolean = false
+    ) : AppBootstrapState
+}
+
+@HiltViewModel
+class AppRootViewModel @Inject constructor(
+    private val providerRepository: ProviderRepository,
+    private val profileRepository: ProfileRepository,
+    private val syncScheduler: SyncScheduler,
+    private val lanSyncManager: LanSyncManager,
+    preferences: AppPreferences
+) : ViewModel() {
+
+    init {
+        viewModelScope.launch {
+            profileRepository.ensureDefaultProfile()
+            lanSyncManager.ensureStartedIfEnabled()
+        }
+    }
+
+    val bootstrap: StateFlow<AppBootstrapState> = combine(
+        providerRepository.observeProviders(),
+        profileRepository.observeProfiles(),
+        preferences.settings
+    ) { providers, profiles, settings ->
+        if (providers.isEmpty()) {
+            AppBootstrapState.NeedsOnboarding
+        } else {
+            val activeId = settings.activeProviderId
+                ?.takeIf { id -> providers.any { it.id == id } }
+                ?: providers.first().id
+            val autoChannel = if (settings.launchLastChannel) settings.lastChannelId else null
+            val activeProfile = profiles.firstOrNull { it.id == settings.activeProfileId } ?: profiles.firstOrNull()
+            AppBootstrapState.Ready(
+                activeProviderId = activeId,
+                autoLaunchChannelId = autoChannel,
+                activeProfileName = activeProfile?.name ?: "Principal",
+                shouldShowProfilePicker = profiles.size > 1 && settings.showProfilePickerOnLaunch
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppBootstrapState.Loading)
+
+    val syncStatus: StateFlow<ActiveSyncStatus> = syncScheduler.observeGlobalSyncStatus()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActiveSyncStatus())
+
+    fun onAppReady() {
+        viewModelScope.launch {
+            val active = providerRepository.getActiveProvider() ?: return@launch
+            syncScheduler.syncOnLaunchIfStale(active.id)
+        }
+    }
+
+    fun triggerCatalogSync() {
+        viewModelScope.launch {
+            val active = providerRepository.getActiveProvider() ?: return@launch
+            syncScheduler.enqueueImmediateSync(providerId = active.id, userInitiated = true)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
+@Composable
+fun SintoniaAppShell(
+    widthSizeClass: WindowWidthSizeClass,
+    pendingLiveChannelId: Long?,
+    onConsumedPendingChannel: () -> Unit,
+    rootViewModel: AppRootViewModel = hiltViewModel()
+) {
+    val bootstrap by rootViewModel.bootstrap.collectAsStateWithLifecycle()
+    val isTv = LocalIsTv.current
+    val configuration = LocalConfiguration.current
+    var consumedAutoLaunch by rememberSaveable { mutableStateOf(false) }
+
+    when (bootstrap) {
+        AppBootstrapState.Loading -> {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(SintoniaColors.Background),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = Color.White)
+            }
+            return
+        }
+        else -> Unit
+    }
+
+    val startDest = when (val b = bootstrap) {
+        is AppBootstrapState.NeedsOnboarding -> Routes.onboarding(canCancel = false)
+        is AppBootstrapState.Ready -> if (b.shouldShowProfilePicker) Routes.PROFILE_PICKER else TopDestination.HOME.route
+        else -> TopDestination.HOME.route
+    }
+
+    val navController = rememberNavController()
+    val navBackStack by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStack?.destination?.route
+
+    val readyProviderId = (bootstrap as? AppBootstrapState.Ready)?.activeProviderId
+    LaunchedEffect(readyProviderId) {
+        if (readyProviderId != null) {
+            rootViewModel.onAppReady()
+        }
+    }
+
+    LaunchedEffect(bootstrap) {
+        val ready = bootstrap as? AppBootstrapState.Ready ?: return@LaunchedEffect
+        if (!consumedAutoLaunch && pendingLiveChannelId == null && ready.autoLaunchChannelId != null && ready.autoLaunchChannelId > 0L) {
+            consumedAutoLaunch = true
+            navController.navigate(Routes.playerLive(ready.autoLaunchChannelId))
+        }
+    }
+
+    LaunchedEffect(pendingLiveChannelId, bootstrap) {
+        if (pendingLiveChannelId != null && pendingLiveChannelId > 0L && bootstrap is AppBootstrapState.Ready) {
+            consumedAutoLaunch = true
+            navController.navigate(Routes.playerLive(pendingLiveChannelId))
+            onConsumedPendingChannel()
+        }
+    }
+
+    val isTopLevel = TopDestination.entries.any { it.route == currentRoute }
+    val isPlayerRoute = currentRoute?.startsWith("player/") == true
+    val isPhoneLandscape = !isTv && (
+        configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ||
+            widthSizeClass != WindowWidthSizeClass.Compact
+        )
+
+    fun navigateTop(dest: TopDestination) {
+        navController.navigate(dest.route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    @Composable
+    fun AppNavHost(modifier: Modifier = Modifier) {
+        NavHost(
+            navController = navController,
+            startDestination = startDest,
+            enterTransition = { if (isTv) EnterTransition.None else fadeIn(tween(120)) },
+            exitTransition = { if (isTv) ExitTransition.None else fadeOut(tween(100)) },
+            popEnterTransition = { if (isTv) EnterTransition.None else fadeIn(tween(120)) },
+            popExitTransition = { if (isTv) ExitTransition.None else fadeOut(tween(100)) },
+            modifier = modifier
+        ) {
+            composable(
+                route = Routes.ONBOARDING,
+                arguments = listOf(navArgument("canCancel") { type = NavType.BoolType; defaultValue = false })
+            ) { entry ->
+                val canCancel = entry.arguments?.getBoolean("canCancel") ?: false
+                OnboardingScreen(
+                    canCancel = canCancel,
+                    onCompleted = {
+                        navController.navigate(TopDestination.HOME.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    },
+                    onCancel = { navController.popBackStack() }
+                )
+            }
+
+            composable(TopDestination.HOME.route) {
+                HomeScreen(
+                    onPlayLive = { navController.navigate(Routes.playerLive(it)) },
+                    onPlayMovie = { navController.navigate(Routes.playerMovie(it)) },
+                    onPlayEpisode = { epId, serId -> navController.navigate(Routes.playerEpisode(epId, serId)) },
+                    onOpenMovieDetail = { navController.navigate(Routes.movieDetail(it)) },
+                    onOpenSeriesDetail = { navController.navigate(Routes.seriesDetail(it)) }
+                )
+            }
+
+            composable(TopDestination.LIVE.route) {
+                LiveScreen(onPlayChannel = { navController.navigate(Routes.playerLive(it)) })
+            }
+
+            composable(TopDestination.EPG.route) {
+                EpgGridScreen(
+                    onPlayLive = { navController.navigate(Routes.playerLive(it)) },
+                    onPlayCatchup = { chId, startMs, durMin, title ->
+                        navController.navigate(Routes.playerCatchup(chId, startMs, durMin, title))
+                    }
+                )
+            }
+
+            composable(TopDestination.MOVIES.route) {
+                MoviesScreen(onOpenMovie = { navController.navigate(Routes.movieDetail(it)) })
+            }
+
+            composable(
+                route = Routes.MOVIE_DETAIL,
+                arguments = listOf(navArgument("id") { type = NavType.LongType })
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: 0L
+                MovieDetailScreen(
+                    movieId = id,
+                    onBack = { navController.popBackStack() },
+                    onPlayMovie = { navController.navigate(Routes.playerMovie(it)) }
+                )
+            }
+
+            composable(TopDestination.SERIES.route) {
+                SeriesScreen(onOpenSeries = { navController.navigate(Routes.seriesDetail(it)) })
+            }
+
+            composable(
+                route = Routes.SERIES_DETAIL,
+                arguments = listOf(navArgument("id") { type = NavType.LongType })
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: 0L
+                SeriesDetailScreen(
+                    seriesId = id,
+                    onBack = { navController.popBackStack() },
+                    onPlayEpisode = { epId, serId -> navController.navigate(Routes.playerEpisode(epId, serId)) }
+                )
+            }
+
+            composable(TopDestination.SEARCH.route) {
+                SearchScreen(
+                    onPlayLive = { navController.navigate(Routes.playerLive(it)) },
+                    onOpenMovie = { navController.navigate(Routes.movieDetail(it)) },
+                    onOpenSeries = { navController.navigate(Routes.seriesDetail(it)) }
+                )
+            }
+
+            composable(TopDestination.FAVORITES.route) {
+                FavoritesScreen(
+                    onPlayLive = { navController.navigate(Routes.playerLive(it)) },
+                    onOpenMovie = { navController.navigate(Routes.movieDetail(it)) },
+                    onOpenSeries = { navController.navigate(Routes.seriesDetail(it)) }
+                )
+            }
+
+            composable(Routes.PROFILE_PICKER) {
+                ProfilePickerScreen(
+                    onProfileSelected = {
+                        navController.navigate(TopDestination.HOME.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    },
+                    onManageProfiles = { navController.navigate(Routes.PROFILE_MANAGER) }
+                )
+            }
+
+            composable(Routes.PROFILE_MANAGER) {
+                ProfileManagerScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(Routes.CATEGORY_MANAGER) {
+                CategoryManagerScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(Routes.LAN_SYNC) {
+                LanSyncScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(TopDestination.SETTINGS.route) {
+                SettingsScreen(
+                    onAddProvider = { navController.navigate(Routes.onboarding(canCancel = true)) },
+                    onManageProfiles = { navController.navigate(Routes.PROFILE_MANAGER) },
+                    onManageCategories = { navController.navigate(Routes.CATEGORY_MANAGER) },
+                    onOpenLanSync = { navController.navigate(Routes.LAN_SYNC) }
+                )
+            }
+
+            composable(
+                route = Routes.PLAYER,
+                arguments = listOf(
+                    navArgument("type") { type = NavType.StringType },
+                    navArgument("id") { type = NavType.LongType },
+                    navArgument("seriesId") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("catchupStart") { type = NavType.LongType; defaultValue = 0L },
+                    navArgument("catchupDur") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("catchupTitle") { type = NavType.StringType; defaultValue = "" }
+                )
+            ) { entry ->
+                val args = entry.arguments!!
+                PlayerScreen(
+                    contentType = args.getString("type").orEmpty(),
+                    contentId = args.getLong("id"),
+                    parentSeriesId = args.getLong("seriesId"),
+                    catchupStartMs = args.getLong("catchupStart"),
+                    catchupDurationMin = args.getInt("catchupDur"),
+                    catchupTitle = args.getString("catchupTitle").orEmpty(),
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+    }
+
+    if (!isTopLevel) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SintoniaColors.Background)
+                .then(
+                    if (!isTv && !isPlayerRoute) Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                    else Modifier
+                )
+        ) {
+            AppNavHost(modifier = Modifier.fillMaxSize())
+        }
+    } else if (isTv) {
+        var sidebarExpanded by remember { mutableStateOf(false) }
+        var focusContentNonce by remember { mutableIntStateOf(0) }
+        val focusManager = LocalFocusManager.current
+        // Stable FocusRequester per destination so changing `selected` NEVER mutates the modifier chain
+        val railRequesters = remember { TopDestination.entries.associateWith { FocusRequester() } }
+        val contentFocusRequester = remember { FocusRequester() }
+
+        fun focusSidebarActiveItem() {
+            val activeDest = TvSidebarDestinations.firstOrNull { it.route == currentRoute } ?: TopDestination.HOME
+            runCatching { railRequesters.getValue(activeDest).requestFocus() }
+        }
+
+        fun dismissSidebarToContent() {
+            focusContentNonce++
+        }
+
+        LaunchedEffect(focusContentNonce) {
+            if (focusContentNonce > 0) {
+                runCatching { contentFocusRequester.requestFocus() }
+                if (sidebarExpanded) {
+                    focusManager.clearFocus(force = true)
+                    sidebarExpanded = false
+                }
+            }
+        }
+
+        // Intuitive TV Back behavior: Back moves focus into the floating sidebar before exiting
+        BackHandler(enabled = !sidebarExpanded) {
+            focusSidebarActiveItem()
+        }
+
+        // Fixed-width AppNavHost alongside a minimized floating icon dock that expands over content:
+        // Expanding/collapsing NEVER resizes or re-lays out AppNavHost on TV sticks!
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SintoniaColors.Background)
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Menu) {
+                        if (sidebarExpanded) dismissSidebarToContent() else focusSidebarActiveItem()
+                        true
+                    } else {
+                        false
+                    }
+                }
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = TV_CONTENT_START_PADDING)
+                    .focusRequester(contentFocusRequester)
+                    .focusRestorer()
+                    .focusGroup()
+            ) {
+                AppNavHost(modifier = Modifier.fillMaxSize())
+            }
+
+            // Subtle non-layout-shifting floating sync status overlay (bottom-end avoids all top headers/controls)
+            SyncStatusFloatingOverlay(
+                syncStatusFlow = rootViewModel.syncStatus,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 18.dp, end = 24.dp)
+            )
+
+            val activeProfileName = (bootstrap as? AppBootstrapState.Ready)?.activeProfileName ?: "Principal"
+            TvFloatingSidebarOverlay(
+                expanded = sidebarExpanded,
+                currentRoute = currentRoute,
+                activeProfileName = activeProfileName,
+                syncStatusFlow = rootViewModel.syncStatus,
+                itemRequesters = railRequesters,
+                onExpandedChanged = { hasFocus ->
+                    sidebarExpanded = hasFocus
+                },
+                onSelectDestination = { dest ->
+                    if (currentRoute != dest.route) {
+                        navigateTop(dest)
+                    }
+                    dismissSidebarToContent()
+                },
+                onOpenProfiles = {
+                    focusManager.clearFocus(force = true)
+                    sidebarExpanded = false
+                    navController.navigate(Routes.PROFILE_PICKER)
+                },
+                onTriggerSync = rootViewModel::triggerCatalogSync,
+                onDismiss = ::dismissSidebarToContent
+            )
+        }
+    } else if (isPhoneLandscape) {
+        // Dedicated Phone Landscape shell: pure OLED background edge-to-edge, interactive UI padded inside
+        // safeDrawing insets (camera cutout, status bar & navigation bar) with a compact scrollable touch rail.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SintoniaColors.Background)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+            ) {
+                PhoneLandscapeTouchRail(
+                    currentRoute = currentRoute,
+                    syncStatusFlow = rootViewModel.syncStatus,
+                    onOpenProfiles = { navController.navigate(Routes.PROFILE_PICKER) },
+                    onSelectDestination = ::navigateTop,
+                    onTriggerSync = rootViewModel::triggerCatalogSync
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    AppNavHost(modifier = Modifier.fillMaxSize())
+                    SyncStatusFloatingOverlay(
+                        syncStatusFlow = rootViewModel.syncStatus,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(bottom = 10.dp, end = 14.dp)
+                    )
+                }
+            }
+        }
+    } else {
+        Scaffold(
+            containerColor = SintoniaColors.Background,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "Sintonia",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White
+                        )
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = SintoniaColors.Background),
+                    actions = {
+                        IsolatedPhoneSyncActionButton(
+                            syncStatusFlow = rootViewModel.syncStatus,
+                            onTriggerSync = rootViewModel::triggerCatalogSync
+                        )
+                        IconButton(onClick = { navigateTop(TopDestination.SEARCH) }) {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = "Busca",
+                                tint = if (currentRoute == TopDestination.SEARCH.route) Color.White else SintoniaColors.TextSecondary
+                            )
+                        }
+                        IconButton(onClick = { navigateTop(TopDestination.FAVORITES) }) {
+                            Icon(
+                                Icons.Rounded.Favorite,
+                                contentDescription = "Biblioteca",
+                                tint = if (currentRoute == TopDestination.FAVORITES.route) Color.White else SintoniaColors.TextSecondary
+                            )
+                        }
+                        IconButton(onClick = { navController.navigate(Routes.PROFILE_PICKER) }) {
+                            Icon(
+                                Icons.Rounded.Person,
+                                contentDescription = "Perfil",
+                                tint = SintoniaColors.TextSecondary
+                            )
+                        }
+                        IconButton(onClick = { navigateTop(TopDestination.SETTINGS) }) {
+                            Icon(
+                                Icons.Rounded.Settings,
+                                contentDescription = "Ajustes",
+                                tint = if (currentRoute == TopDestination.SETTINGS.route) Color.White else SintoniaColors.TextSecondary
+                            )
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                NavigationBar(containerColor = SintoniaColors.Surface) {
+                    TopDestination.entries.filter { it.showInPhoneBottomBar }.forEach { dest ->
+                        val selected = currentRoute == dest.route
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { navigateTop(dest) },
+                            icon = { Icon(dest.icon, contentDescription = dest.label) },
+                            label = { Text(dest.label, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color.Black,
+                                selectedTextColor = Color.White,
+                                indicatorColor = Color.White,
+                                unselectedIconColor = SintoniaColors.TextSecondary,
+                                unselectedTextColor = SintoniaColors.TextMuted
+                            )
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                AppNavHost(modifier = Modifier.fillMaxSize())
+                SyncStatusFloatingOverlay(
+                    syncStatusFlow = rootViewModel.syncStatus,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Isolated, non-layout-shifting floating sync pill.
+ * Collecting syncStatus inside this leaf composable ensures progress updates NEVER recompose AppNavHost
+ * and never shift the screen layout up/down during catalog sync.
+ */
+@Composable
+private fun SyncStatusFloatingOverlay(
+    syncStatusFlow: StateFlow<ActiveSyncStatus>,
+    modifier: Modifier = Modifier
+) {
+    val syncStatus by syncStatusFlow.collectAsStateWithLifecycle()
+    if (!syncStatus.isRunning) return
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xEB0E1118),
+        border = BorderStroke(1.dp, SintoniaColors.Secondary.copy(alpha = 0.45f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .width(260.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Sync,
+                    contentDescription = null,
+                    tint = SintoniaColors.Secondary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = if (syncStatus.percent > 0) {
+                        "${syncStatus.stage} (${syncStatus.percent}%)"
+                    } else {
+                        syncStatus.stage
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (syncStatus.percent > 0) {
+                LinearProgressIndicator(
+                    progress = { (syncStatus.percent / 100f).coerceIn(0f, 1f) },
+                    color = SintoniaColors.Secondary,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                )
+            } else {
+                LinearProgressIndicator(
+                    color = SintoniaColors.Secondary,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IsolatedPhoneSyncActionButton(
+    syncStatusFlow: StateFlow<ActiveSyncStatus>,
+    onTriggerSync: () -> Unit
+) {
+    val syncStatus by syncStatusFlow.collectAsStateWithLifecycle()
+    IconButton(
+        onClick = onTriggerSync,
+        enabled = !syncStatus.isRunning
+    ) {
+        Icon(
+            Icons.Rounded.Sync,
+            contentDescription = "Atualizar catálogo",
+            tint = if (syncStatus.isRunning) SintoniaColors.Secondary else SintoniaColors.TextSecondary
+        )
+    }
+}
+
+@Composable
+private fun PhoneLandscapeTouchRail(
+    currentRoute: String?,
+    syncStatusFlow: StateFlow<ActiveSyncStatus>,
+    onOpenProfiles: () -> Unit,
+    onSelectDestination: (TopDestination) -> Unit,
+    onTriggerSync: () -> Unit
+) {
+    val syncStatus by syncStatusFlow.collectAsStateWithLifecycle()
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(56.dp)
+            .background(Color(0xFF07070A))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 6.dp, vertical = 8.dp)
+    ) {
+        PhoneRailIconButton(
+            icon = Icons.Rounded.Person,
+            contentDescription = "Perfis",
+            selected = false,
+            onClick = onOpenProfiles
+        )
+        TopDestination.entries.forEach { dest ->
+            PhoneRailIconButton(
+                icon = dest.icon,
+                contentDescription = dest.label,
+                selected = currentRoute == dest.route,
+                onClick = { onSelectDestination(dest) }
+            )
+        }
+        PhoneRailIconButton(
+            icon = Icons.Rounded.Sync,
+            contentDescription = "Atualizar catálogo",
+            selected = syncStatus.isRunning,
+            tintOverride = if (syncStatus.isRunning) SintoniaColors.Secondary else null,
+            onClick = { if (!syncStatus.isRunning) onTriggerSync() }
+        )
+    }
+}
+
+@Composable
+private fun PhoneRailIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    tintOverride: Color? = null
+) {
+    val bg = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent
+    val fg = tintOverride ?: if (selected) Color.White else SintoniaColors.TextSecondary
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(42.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = fg,
+            modifier = Modifier.size(21.dp)
+        )
+    }
+}

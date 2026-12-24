@@ -1,0 +1,242 @@
+package com.sintonia.iptv.ui.epg
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.sintonia.iptv.data.local.CategoryEntity
+import com.sintonia.iptv.data.local.ChannelEntity
+import com.sintonia.iptv.data.local.ContentType
+import com.sintonia.iptv.data.local.ProgramEntity
+import com.sintonia.iptv.data.prefs.AppPreferences
+import com.sintonia.iptv.data.repository.CatalogRepository
+import com.sintonia.iptv.data.repository.CurationRepository
+import com.sintonia.iptv.data.repository.EpgRepository
+import com.sintonia.iptv.data.repository.ProviderRepository
+import com.sintonia.iptv.sync.CatalogSyncCoordinator
+import com.sintonia.iptv.sync.EpgReminderScheduler
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import javax.inject.Inject
+
+data class SelectedEpgProgram(
+    val channel: ChannelEntity,
+    val program: ProgramEntity
+)
+
+object EpgWindowHelper {
+    const val WINDOW_HOURS = 4
+    const val STEP_HOURS = 2
+    const val MAX_START_HOUR = 24 - WINDOW_HOURS // 20:00..24:00
+
+    fun currentAlignedStartHour(hourOfDay: Int = LocalTime.now().hour): Int =
+        ((hourOfDay / STEP_HOURS) * STEP_HOURS).coerceIn(0, MAX_START_HOUR)
+
+    fun shiftWindow(dayOffset: Int, startHour: Int, deltaHours: Int): Pair<Int, Int> {
+        var d = dayOffset
+        var h = startHour + deltaHours
+        if (h < 0) {
+            if (d <= -3) return -3 to 0
+            d--
+            h = MAX_START_HOUR
+        } else if (h > MAX_START_HOUR) {
+            if (d >= 7) return 7 to MAX_START_HOUR
+            d++
+            h = 0
+        }
+        return d.coerceIn(-3, 7) to h.coerceIn(0, MAX_START_HOUR)
+    }
+
+    fun windowRangeEpochMs(dayOffset: Int, startHour: Int): Pair<Long, Long> {
+        val zone = ZoneId.systemDefault()
+        val dayStart = LocalDate.now(zone).plusDays(dayOffset.toLong()).atStartOfDay(zone)
+        val start = dayStart.plusHours(startHour.toLong()).toInstant().toEpochMilli()
+        val end = dayStart.plusHours((startHour + WINDOW_HOURS).toLong()).toInstant().toEpochMilli()
+        return start to end
+    }
+}
+
+data class EpgUiState(
+    val categories: List<CategoryEntity> = emptyList(),
+    val selectedCategoryId: String? = null,
+    val dayOffset: Int = 0, // -3..+7
+    val windowStartHour: Int = EpgWindowHelper.currentAlignedStartHour(),
+    val windowStartEpochMs: Long = EpgWindowHelper.windowRangeEpochMs(0, EpgWindowHelper.currentAlignedStartHour()).first,
+    val windowEndEpochMs: Long = EpgWindowHelper.windowRangeEpochMs(0, EpgWindowHelper.currentAlignedStartHour()).second,
+    val channels: List<ChannelEntity> = emptyList(),
+    val programsByEpgId: Map<String, List<ProgramEntity>> = emptyMap(),
+    val focusedProgram: SelectedEpgProgram? = null,
+    val selectedProgram: SelectedEpgProgram? = null,
+    val reminderFeedback: String? = null,
+    val isLoading: Boolean = true
+)
+
+@HiltViewModel
+class EpgViewModel @Inject constructor(
+    private val providerRepository: ProviderRepository,
+    private val catalogRepository: CatalogRepository,
+    private val curationRepository: CurationRepository,
+    private val epgRepository: EpgRepository,
+    private val preferences: AppPreferences,
+    private val reminderScheduler: EpgReminderScheduler,
+    private val syncCoordinator: CatalogSyncCoordinator
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(EpgUiState())
+    val uiState: StateFlow<EpgUiState> = _uiState.asStateFlow()
+
+    // Isolated focused program flow so D-pad navigation NEVER recomposes the EPG channel grid!
+    private val _focusedProgram = MutableStateFlow<SelectedEpgProgram?>(null)
+    val focusedProgram: StateFlow<SelectedEpgProgram?> = _focusedProgram.asStateFlow()
+
+    private var reloadJob: Job? = null
+
+    init {
+        reload(showSpinner = true)
+        // Silently refresh EPG grid once when a catalog or EPG sync finishes
+        viewModelScope.launch {
+            combine(
+                syncCoordinator.catalogVersion,
+                syncCoordinator.epgVersion
+            ) { catV, epgV -> catV to epgV }
+                .drop(1)
+                .collect {
+                    reload(showSpinner = false)
+                }
+        }
+    }
+
+    fun selectCategory(categoryId: String?) {
+        _uiState.update { it.copy(selectedCategoryId = categoryId) }
+        reload(showSpinner = false)
+    }
+
+    fun selectDay(dayOffset: Int) {
+        val clamped = dayOffset.coerceIn(-3, 7)
+        val startHour = if (clamped == 0) EpgWindowHelper.currentAlignedStartHour() else 18
+        val (ws, we) = EpgWindowHelper.windowRangeEpochMs(clamped, startHour)
+        _uiState.update {
+            it.copy(
+                dayOffset = clamped,
+                windowStartHour = startHour,
+                windowStartEpochMs = ws,
+                windowEndEpochMs = we
+            )
+        }
+        reload(showSpinner = false)
+    }
+
+    fun shiftHours(deltaHours: Int) {
+        val st = _uiState.value
+        val (nextDay, nextHour) = EpgWindowHelper.shiftWindow(st.dayOffset, st.windowStartHour, deltaHours)
+        val (ws, we) = EpgWindowHelper.windowRangeEpochMs(nextDay, nextHour)
+        _uiState.update {
+            it.copy(
+                dayOffset = nextDay,
+                windowStartHour = nextHour,
+                windowStartEpochMs = ws,
+                windowEndEpochMs = we
+            )
+        }
+        reload(showSpinner = false)
+    }
+
+    fun jumpToNow() {
+        val h = EpgWindowHelper.currentAlignedStartHour()
+        val (ws, we) = EpgWindowHelper.windowRangeEpochMs(0, h)
+        _uiState.update {
+            it.copy(
+                dayOffset = 0,
+                windowStartHour = h,
+                windowStartEpochMs = ws,
+                windowEndEpochMs = we
+            )
+        }
+        reload(showSpinner = false)
+    }
+
+    fun focusProgram(channel: ChannelEntity, program: ProgramEntity) {
+        _focusedProgram.value = SelectedEpgProgram(channel, program)
+    }
+
+    fun selectProgram(channel: ChannelEntity, program: ProgramEntity) {
+        _uiState.update { it.copy(selectedProgram = SelectedEpgProgram(channel, program), reminderFeedback = null) }
+    }
+
+    fun dismissProgram() {
+        _uiState.update { it.copy(selectedProgram = null, reminderFeedback = null) }
+    }
+
+    fun scheduleReminder(channel: ChannelEntity, program: ProgramEntity) {
+        val scheduled = reminderScheduler.scheduleReminder(
+            channelId = channel.streamId,
+            channelName = channel.name,
+            programTitle = program.title,
+            startEpochMs = program.startEpochMs
+        )
+        _uiState.update {
+            it.copy(
+                reminderFeedback = if (scheduled) "Lembrete agendado para 2 min antes do início."
+                else "Este programa já começou ou começa em menos de 2 minutos."
+            )
+        }
+    }
+
+    fun reload(showSpinner: Boolean = _uiState.value.channels.isEmpty()) {
+        reloadJob?.cancel()
+        reloadJob = viewModelScope.launch {
+            if (showSpinner) {
+                _uiState.update { it.copy(isLoading = true) }
+            }
+            val result = withContext(Dispatchers.IO) {
+                val provider = providerRepository.getActiveProvider() ?: return@withContext null
+                val settings = preferences.settings.first()
+                val profileId = settings.activeProfileId
+                val categories = curationRepository.observeVisibleCategories(provider.id, profileId, ContentType.LIVE).first()
+                val hiddenCats = curationRepository.observeHiddenCategoryIds(provider.id, profileId, ContentType.LIVE).first()
+                val catId = _uiState.value.selectedCategoryId
+                val rawChannels = if (catId == null) {
+                    catalogRepository.observeChannelsLimited(provider.id, limit = 150).first()
+                } else {
+                    catalogRepository.observeChannels(provider.id, catId).first()
+                }
+                val channels = rawChannels.filter { it.categoryId !in hiddenCats }
+                val winStart = _uiState.value.windowStartEpochMs
+                val winEnd = _uiState.value.windowEndEpochMs
+
+                val programsMap = epgRepository.getProgramsInRange(
+                    providerId = provider.id,
+                    epgIds = channels.map { it.epgChannelId },
+                    fromEpochMs = winStart,
+                    toEpochMs = winEnd,
+                    epgOffsetHours = settings.epgOffsetHours
+                )
+                Triple(categories, channels, programsMap)
+            }
+            if (result == null) {
+                _uiState.update { it.copy(isLoading = false, channels = emptyList()) }
+            } else {
+                val (categories, channels, programsMap) = result
+                _uiState.update {
+                    it.copy(
+                        categories = categories,
+                        channels = channels,
+                        programsByEpgId = programsMap,
+                        isLoading = false
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,75 @@
+package com.sintonia.iptv.data.remote.xtream
+
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+object StreamUrlBuilder {
+    private val TIMESHIFT_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd:HH-mm")
+
+    fun normalizeBaseUrl(raw: String): String {
+        var trimmed = raw.trim().trimEnd('/')
+        if (trimmed.isEmpty()) return ""
+        if (!trimmed.startsWith("http://", ignoreCase = true) &&
+            !trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed = "http://$trimmed"
+        }
+        return trimmed
+    }
+
+    fun playerApiUrl(baseUrl: String): String = "${normalizeBaseUrl(baseUrl)}/player_api.php"
+
+    fun xmltvUrl(baseUrl: String, username: String, password: String): String {
+        val u = URLEncoder.encode(username, "UTF-8")
+        val p = URLEncoder.encode(password, "UTF-8")
+        return "${normalizeBaseUrl(baseUrl)}/xmltv.php?username=$u&password=$p"
+    }
+
+    fun live(baseUrl: String, username: String, password: String, streamId: Long, ext: String = "ts"): String {
+        val cleanExt = ext.trim().trimStart('.').ifBlank { "ts" }
+        return "${normalizeBaseUrl(baseUrl)}/live/$username/$password/$streamId.$cleanExt"
+    }
+
+    fun movie(baseUrl: String, username: String, password: String, streamId: Long, ext: String = "mp4"): String {
+        val cleanExt = ext.trim().trimStart('.').ifBlank { "mp4" }
+        return "${normalizeBaseUrl(baseUrl)}/movie/$username/$password/$streamId.$cleanExt"
+    }
+
+    fun episode(baseUrl: String, username: String, password: String, episodeId: Long, ext: String = "mp4"): String {
+        val cleanExt = ext.trim().trimStart('.').ifBlank { "mp4" }
+        return "${normalizeBaseUrl(baseUrl)}/series/$username/$password/$episodeId.$cleanExt"
+    }
+
+    fun timeshift(
+        baseUrl: String,
+        username: String,
+        password: String,
+        streamId: Long,
+        startUtcEpochMs: Long,
+        durationMinutes: Int,
+        serverTimezone: String = "UTC",
+        ext: String = "ts"
+    ): String {
+        val zone = runCatching { ZoneId.of(serverTimezone) }.getOrDefault(ZoneId.of("UTC"))
+        val start = ZonedDateTime.ofInstant(Instant.ofEpochMilli(startUtcEpochMs), zone)
+        return timeshift(baseUrl, username, password, streamId, start, durationMinutes, ext)
+    }
+
+    fun timeshift(
+        baseUrl: String,
+        username: String,
+        password: String,
+        streamId: Long,
+        start: ZonedDateTime,
+        durationMinutes: Int,
+        ext: String = "ts"
+    ): String {
+        val cleanExt = ext.trim().trimStart('.').ifBlank { "ts" }
+        val duration = durationMinutes.coerceAtLeast(1)
+        val formattedStart = start.format(TIMESHIFT_FORMAT)
+        return "${normalizeBaseUrl(baseUrl)}/timeshift/$username/$password/$duration/$formattedStart/$streamId.$cleanExt"
+    }
+}

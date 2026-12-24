@@ -1,0 +1,724 @@
+package com.sintonia.iptv.ui.components
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.sintonia.iptv.SintoniaImages
+import com.sintonia.iptv.data.local.CategoryEntity
+import com.sintonia.iptv.ui.theme.LocalIsTv
+import com.sintonia.iptv.ui.theme.LocalLowPerfDevice
+import com.sintonia.iptv.ui.theme.SintoniaColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun FocusableCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onFocused: (() -> Unit)? = null,
+    shape: Shape = RoundedCornerShape(14.dp),
+    containerColor: Color = SintoniaColors.SurfaceElevated,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val isTv = LocalIsTv.current
+    val lowPerf = LocalLowPerfDevice.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val scale = if (lowPerf) {
+        if (isFocused) 1.015f else 1f
+    } else {
+        animateFloatAsState(
+            targetValue = if (isFocused) (if (isTv) 1.035f else 1.015f) else 1f,
+            animationSpec = tween(120),
+            label = "focus_scale"
+        ).value
+    }
+    val borderColor = if (isFocused) SintoniaColors.FocusRing else Color.Transparent
+    val borderWidth = if (isFocused) 2.dp else 0.dp
+
+    Box(
+        modifier = modifier
+            .then(
+                if (scale != 1f) Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+                else Modifier
+            )
+            .then(
+                if (isFocused && !lowPerf && !isTv) {
+                    Modifier.shadow(
+                        elevation = 10.dp,
+                        shape = shape,
+                        ambientColor = Color.White.copy(alpha = 0.2f),
+                        spotColor = Color.White.copy(alpha = 0.28f)
+                    )
+                } else Modifier
+            )
+            .clip(shape)
+            .background(if (isFocused) SintoniaColors.SurfaceHighlight else containerColor)
+            .then(
+                if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, shape)
+                else Modifier
+            )
+            .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
+            .focusable(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        content = content
+    )
+}
+
+@Composable
+fun TvPrimaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(12.dp)
+    val bg = when {
+        !enabled -> SintoniaColors.SurfaceHighlight
+        focused -> Color.White
+        else -> Color.White.copy(alpha = 0.90f)
+    }
+    val fg = if (enabled) Color.Black else SintoniaColors.TextMuted
+
+    Surface(
+        shape = shape,
+        color = bg,
+        border = if (focused) BorderStroke(2.5.dp, SintoniaColors.Secondary) else null,
+        modifier = modifier
+            .focusable(enabled = enabled, interactionSource = interactionSource)
+            .clickable(enabled = enabled, interactionSource = interactionSource, indication = null, onClick = onClick)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(7.dp))
+            }
+            Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun TvSecondaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    iconTint: Color? = null,
+    enabled: Boolean = true
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(12.dp)
+    val bg = when {
+        focused -> Color.White
+        else -> Color(0x8818181D)
+    }
+    val fg = when {
+        !enabled -> SintoniaColors.TextMuted
+        focused -> Color.Black
+        else -> Color.White
+    }
+
+    Surface(
+        shape = shape,
+        color = bg,
+        border = BorderStroke(
+            width = if (focused) 2.dp else 1.dp,
+            color = if (focused) Color.White else SintoniaColors.Border
+        ),
+        modifier = modifier
+            .focusable(enabled = enabled, interactionSource = interactionSource)
+            .clickable(enabled = enabled, interactionSource = interactionSource, indication = null, onClick = onClick)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (focused) Color.Black else (iconTint ?: fg),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(7.dp))
+            }
+            Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * Full-row D-pad friendly toggle switch for Settings screens.
+ * Pressing OK/Enter anywhere on the row toggles the switch with clear white focus feedback.
+ */
+@Composable
+fun TvToggleRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(12.dp)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (focused) Color.White else Color.Transparent)
+            .then(
+                if (focused) Modifier.border(2.dp, Color.White, shape)
+                else Modifier
+            )
+            .focusable(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null) {
+                onCheckedChange(!checked)
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (focused) Color.Black else SintoniaColors.TextPrimary
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (focused) Color.Black.copy(alpha = 0.72f) else SintoniaColors.TextSecondary
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = null, // handled by row click/OK for clean single TV focus stop
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = if (focused) Color.White else Color.Black,
+                checkedTrackColor = if (focused) SintoniaColors.Primary else Color.White,
+                uncheckedThumbColor = SintoniaColors.TextSecondary,
+                uncheckedTrackColor = SintoniaColors.SurfaceHighlight
+            )
+        )
+    }
+}
+
+/**
+ * D-pad focusable dialog option row used in Player Track/Speed/Source/Collection/EPG dialogs.
+ */
+@Composable
+fun TvSelectableDialogRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: String? = null
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(10.dp)
+    val bg = when {
+        focused -> Color.White
+        selected -> Color.White.copy(alpha = 0.18f)
+        else -> SintoniaColors.SurfaceHighlight
+    }
+    val fg = when {
+        focused -> Color.Black
+        else -> Color.White
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg)
+            .then(
+                if (focused) Modifier.border(2.dp, SintoniaColors.Secondary, shape)
+                else if (selected) Modifier.border(1.dp, Color.White.copy(alpha = 0.4f), shape)
+                else Modifier
+            )
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (!trailing.isNullOrBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = trailing,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (focused) Color.Black else SintoniaColors.Secondary
+            )
+        }
+        if (selected) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun PosterCard(
+    title: String,
+    posterUrl: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String = "",
+    badge: String? = null,
+    rating: Double = 0.0,
+    progressFraction: Float? = null,
+    width: Dp = 152.dp,
+    onFocused: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val isTv = LocalIsTv.current
+    val lowPerf = LocalLowPerfDevice.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val scale = if (lowPerf) {
+        if (isFocused) 1.02f else 1f
+    } else {
+        animateFloatAsState(
+            targetValue = if (isFocused) (if (isTv) 1.045f else 1.02f) else 1f,
+            animationSpec = tween(120),
+            label = "poster_scale"
+        ).value
+    }
+    val artShape = RoundedCornerShape(12.dp)
+    val imageModel = remember(posterUrl) {
+        if (posterUrl.isNotBlank()) SintoniaImages.poster(context, posterUrl) else null
+    }
+
+    Column(
+        modifier = modifier
+            .width(width)
+            .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
+            .focusable(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .then(
+                    if (scale != 1f) Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+                    else Modifier
+                )
+                .clip(artShape)
+                .background(SintoniaColors.SurfaceElevated)
+                .then(
+                    if (isFocused) Modifier.border(2.5.dp, SintoniaColors.FocusRing, artShape)
+                    else Modifier
+                )
+        ) {
+            if (imageModel != null) {
+                AsyncImage(
+                    model = imageModel,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Movie,
+                    contentDescription = null,
+                    tint = SintoniaColors.TextMuted,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .align(Alignment.Center)
+                )
+            }
+            if (!badge.isNullOrBlank()) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(7.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xBF000000))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            if (rating > 0.0) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(7.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xBF000000))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = SintoniaColors.Warning,
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = String.format(Locale.US, "%.1f", rating),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SintoniaColors.TextPrimary
+                    )
+                }
+            }
+            if (progressFraction != null && progressFraction > 0f) {
+                LinearProgressIndicator(
+                    progress = { progressFraction.coerceIn(0f, 1f) },
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (isFocused) Color.White else SintoniaColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (subtitle.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = SintoniaColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun LandscapeMediaCard(
+    title: String,
+    subtitle: String,
+    imageUrl: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: String? = null,
+    isLive: Boolean = false,
+    progressFraction: Float? = null,
+    width: Dp = 252.dp,
+    onFocused: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val isTv = LocalIsTv.current
+    val lowPerf = LocalLowPerfDevice.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val scale = if (lowPerf) {
+        if (isFocused) 1.02f else 1f
+    } else {
+        animateFloatAsState(
+            targetValue = if (isFocused) (if (isTv) 1.04f else 1.02f) else 1f,
+            animationSpec = tween(120),
+            label = "landscape_scale"
+        ).value
+    }
+    val artShape = RoundedCornerShape(14.dp)
+    val imageModel = remember(imageUrl, isLive) {
+        if (imageUrl.isBlank()) null
+        else if (isLive) SintoniaImages.logo(context, imageUrl)
+        else SintoniaImages.landscape(context, imageUrl)
+    }
+
+    Column(
+        modifier = modifier
+            .width(width)
+            .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
+            .focusable(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .then(
+                    if (scale != 1f) Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+                    else Modifier
+                )
+                .clip(artShape)
+                .background(SintoniaColors.SurfaceElevated)
+                .then(
+                    if (isFocused) Modifier.border(2.5.dp, SintoniaColors.FocusRing, artShape)
+                    else Modifier
+                )
+        ) {
+            if (imageModel != null) {
+                AsyncImage(
+                    model = imageModel,
+                    contentDescription = title,
+                    contentScale = if (isLive) ContentScale.Fit else ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(if (isLive) 20.dp else 0.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.LiveTv,
+                    contentDescription = null,
+                    tint = SintoniaColors.TextMuted,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .align(Alignment.Center)
+                )
+            }
+            if (isLive || !badge.isNullOrBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(9.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isLive) SintoniaColors.LiveRed else Color(0xBF000000))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    if (isLive) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(
+                        text = badge ?: "AO VIVO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White
+                    )
+                }
+            }
+            if (progressFraction != null && progressFraction > 0f) {
+                LinearProgressIndicator(
+                    progress = { progressFraction.coerceIn(0f, 1f) },
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (isFocused) Color.White else SintoniaColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (subtitle.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = SintoniaColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun CategoryFilterRow(
+    categories: List<CategoryEntity>,
+    selectedCategoryId: String?,
+    onSelect: (String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(key = "all") {
+            CategoryPill(
+                label = "Todas",
+                selected = selectedCategoryId == null,
+                onClick = { onSelect(null) }
+            )
+        }
+        items(categories, key = { it.categoryId }) { cat ->
+            CategoryPill(
+                label = cat.name,
+                selected = selectedCategoryId == cat.categoryId,
+                onClick = { onSelect(cat.categoryId) }
+            )
+        }
+    }
+}
+
+@Composable
+fun CategoryPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val pillShape = RoundedCornerShape(50)
+    val bg = when {
+        focused -> Color.White
+        selected -> Color.White.copy(alpha = 0.18f)
+        else -> SintoniaColors.SurfaceElevated
+    }
+    val textColor = when {
+        focused -> Color.Black
+        selected -> Color.White
+        else -> SintoniaColors.TextSecondary
+    }
+    val border = when {
+        focused -> BorderStroke(2.dp, Color.White)
+        selected -> BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
+        else -> null
+    }
+
+    Surface(
+        shape = pillShape,
+        color = bg,
+        border = border,
+        modifier = modifier
+            .focusable(interactionSource = interactionSource)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = textColor,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
+        )
+    }
+}
+
+object Formatters {
+    private val ptBr = Locale("pt", "BR")
+
+    private val timeFormat = ThreadLocal.withInitial { SimpleDateFormat("HH:mm", ptBr) }
+    private val dateFormat = ThreadLocal.withInitial { SimpleDateFormat("dd/MM/yyyy", ptBr) }
+
+    fun formatTime(epochMs: Long): String =
+        timeFormat.get()!!.format(Date(epochMs))
+
+    fun formatDate(epochSec: Long): String {
+        if (epochSec <= 0L) return "Sem expiração"
+        return dateFormat.get()!!.format(Date(epochSec * 1000L))
+    }
+
+    fun formatDurationMs(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600
+        val mins = (totalSec % 3600) / 60
+        val secs = totalSec % 60
+        return if (hours > 0) String.format(ptBr, "%d:%02d:%02d", hours, mins, secs)
+        else String.format(ptBr, "%02d:%02d", mins, secs)
+    }
+
+    fun formatRelativeTime(epochMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+        if (epochMs <= 0L) return "Nunca sincronizado"
+        val diffMin = ((nowMs - epochMs) / 60_000L).coerceAtLeast(0L)
+        return when {
+            diffMin < 1 -> "agora mesmo"
+            diffMin < 60 -> "há $diffMin min"
+            diffMin < 24 * 60 -> "há ${diffMin / 60} h"
+            else -> "há ${diffMin / (24 * 60)} d"
+        }
+    }
+}
