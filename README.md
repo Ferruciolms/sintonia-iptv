@@ -59,13 +59,13 @@ Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.p
 GitHub Actions workflows are configured under `.github/workflows/`:
 
 - **CI ([`ci.yml`](.github/workflows/ci.yml))**: Runs on every push and pull request to `main` (or manually). Executes unit tests (`testDebugUnitTest`), Android Lint (`lintDebug`), builds the debug APK (`assembleDebug`), and uploads test/lint reports and the debug APK as workflow artifacts.
-- **Release ([`release.yml`](.github/workflows/release.yml))**: Triggers automatically when pushing a version tag (`v*`, e.g. `v2.1.0`) or manually via **Actions → Release → Run workflow**. Runs unit tests, builds the release APK, generates a `.sha256` checksum, and publishes a GitHub Release with auto-generated release notes.
+- **Release ([`release.yml`](.github/workflows/release.yml))**: Triggers automatically when pushing a version tag (`v*`, e.g. `v1.0`) or manually via **Actions → Release → Run workflow**. Runs unit tests, builds the release APK, generates a `.sha256` checksum, and publishes a GitHub Release with auto-generated release notes.
 
 ### Creating a Release
 
 ```bash
-git tag v2.1.0
-git push origin v2.1.0
+git tag v1.0
+git push origin v1.0
 ```
 
 ### Signed Releases in GitHub Actions (Optional)
