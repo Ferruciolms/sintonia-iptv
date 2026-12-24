@@ -147,6 +147,18 @@ interface CurationDao {
 
     @Query("DELETE FROM manual_epg_mappings WHERE providerId = :providerId AND streamId = :streamId")
     suspend fun deleteManualEpgMapping(providerId: Long, streamId: Long)
+
+    @Query("DELETE FROM category_preferences WHERE providerId = :providerId")
+    suspend fun deleteCategoryPreferencesForProvider(providerId: Long)
+
+    @Query("DELETE FROM channel_locks WHERE providerId = :providerId")
+    suspend fun deleteChannelLocksForProvider(providerId: Long)
+
+    @Query("DELETE FROM extra_epg_sources WHERE providerId = :providerId")
+    suspend fun deleteExtraEpgSourcesForProvider(providerId: Long)
+
+    @Query("DELETE FROM manual_epg_mappings WHERE providerId = :providerId")
+    suspend fun deleteManualEpgMappingsForProvider(providerId: Long)
 }
 
 @Dao
@@ -215,6 +227,12 @@ interface LibraryDao {
 
     @Query("DELETE FROM search_history WHERE profileId = :profileId")
     suspend fun clearSearchHistory(profileId: Long)
+
+    @Query("DELETE FROM watchlist WHERE providerId = :providerId")
+    suspend fun deleteWatchlistForProvider(providerId: Long)
+
+    @Query("DELETE FROM collection_items WHERE providerId = :providerId")
+    suspend fun deleteCollectionItemsForProvider(providerId: Long)
 }
 
 @Dao

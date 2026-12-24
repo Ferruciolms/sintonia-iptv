@@ -7,7 +7,7 @@ Native Android & Android TV / Fire TV IPTV player built with Kotlin, Jetpack Com
 ## Features
 
 - **Provider Support:** Connect via Xtream Codes API or M3U playlists with optional XMLTV EPG.
-- **Android & TV First:** Responsive UI supporting both touchscreens and D-pad navigation (`androidx.tv.material`, Leanback launcher, Picture-in-Picture).
+- **Android & TV First:** Responsive UI supporting both touchscreens and D-pad navigation (Leanback launcher, Picture-in-Picture).
 - **Live TV & EPG:** Program guide, channel variant grouping, catch-up playback, and program reminders.
 - **Movies & Series:** VOD catalog with synopses, seasons/episodes, resume playback, and local recommendations.
 - **Playback:** Media3 ExoPlayer with audio/subtitle track selection, aspect ratio controls, playback speed, and stream resilience policies.
@@ -17,7 +17,7 @@ Native Android & Android TV / Fire TV IPTV player built with Kotlin, Jetpack Com
 
 ## Tech Stack
 
-- **Language & UI:** Kotlin 2.0, Jetpack Compose (Material 3 + TV Material), Navigation Compose
+- **Language & UI:** Kotlin 2.0, Jetpack Compose (Material 3), Navigation Compose
 - **Player:** AndroidX Media3 (ExoPlayer, HLS, OkHttp DataSource, MediaSession)
 - **Persistence & Sync:** Room (with KSP & exported schemas), DataStore, WorkManager
 - **Networking & DI:** Retrofit, OkHttp, Kotlinx Serialization, Coil, Hilt

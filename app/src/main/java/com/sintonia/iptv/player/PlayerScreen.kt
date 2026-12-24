@@ -89,6 +89,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -265,6 +266,9 @@ fun PlayerScreen(
         player.prepare()
     }
 
+    val latestNextEpisode by rememberUpdatedState(state.nextEpisode)
+    val latestNextEpDismissedForId by rememberUpdatedState(nextEpDismissedForId)
+
     DisposableEffect(exoPlayer) {
         val player = exoPlayer ?: return@DisposableEffect onDispose {}
         val session = runCatching {
@@ -283,7 +287,7 @@ fun PlayerScreen(
                     }
                     viewModel.onPlaybackRecovered()
                 }
-                if (playbackState == Player.STATE_ENDED && state.nextEpisode != null && nextEpDismissedForId != state.nextEpisode?.episodeId) {
+                if (playbackState == Player.STATE_ENDED && latestNextEpisode != null && latestNextEpDismissedForId != latestNextEpisode?.episodeId) {
                     viewModel.playNextEpisode()
                 }
             }

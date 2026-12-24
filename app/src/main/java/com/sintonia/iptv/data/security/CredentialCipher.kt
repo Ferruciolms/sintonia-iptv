@@ -31,8 +31,8 @@ class CredentialCipher @Inject constructor() : SecretCipher {
             System.arraycopy(iv, 0, combined, 0, iv.size)
             System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
             PREFIX_ENC + Base64.encodeToString(combined, Base64.NO_WRAP)
-        } catch (_: Throwable) {
-            PREFIX_PLAIN + Base64.encodeToString(plainText.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        } catch (e: Throwable) {
+            throw IllegalStateException("Falha ao criptografar credencial com AndroidKeyStore", e)
         }
     }
 

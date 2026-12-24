@@ -45,8 +45,6 @@ class SyncScheduler @Inject constructor(
             resolveActiveSyncStatus(manualInfos, periodicInfos)
         }.distinctUntilChanged()
 
-    fun observeManualSyncStatus(): Flow<ActiveSyncStatus> = observeGlobalSyncStatus()
-
     fun schedulePeriodic(intervalHours: Int, wifiOnly: Boolean) {
         if (intervalHours <= 0) {
             workManager.cancelUniqueWork(UNIQUE_PERIODIC_SYNC)

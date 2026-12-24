@@ -15,27 +15,15 @@ data class M3uEntry(
     val groupTitle: String = "",
     val catchup: String = "",
     val catchupDays: Int = 0,
-    val catchupSource: String = "",
     val userAgent: String? = null,
     val referrer: String? = null,
     val kind: M3uEntryKind = M3uEntryKind.LIVE
-)
-
-data class M3uPlaylist(
-    val epgUrl: String?,
-    val entries: List<M3uEntry>
 )
 
 object M3uParser {
     private val ATTR_REGEX = Regex("""([a-zA-Z0-9_-]+)\s*=\s*"([^"]*)"""")
     private val VIDEO_EXT_REGEX = Regex("""\.(mp4|mkv|avi|mov|wmv|flv|webm)(\?.*)?$""", RegexOption.IGNORE_CASE)
     private val SERIES_NAME_REGEX = Regex("""\bS\d{1,2}\s*E\d{1,3}\b""", RegexOption.IGNORE_CASE)
-
-    fun parse(input: InputStream): M3uPlaylist {
-        val entries = mutableListOf<M3uEntry>()
-        val epgUrl = parseStreaming(input) { entries += it }
-        return M3uPlaylist(epgUrl = epgUrl, entries = entries)
-    }
 
     fun parseStreaming(input: InputStream, onEntry: (M3uEntry) -> Unit): String? {
         val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8))
@@ -94,7 +82,6 @@ object M3uParser {
                                 groupTitle = group,
                                 catchup = attrs["catchup"].orEmpty(),
                                 catchupDays = attrs["catchup-days"]?.toIntOrNull() ?: 0,
-                                catchupSource = attrs["catchup-source"].orEmpty(),
                                 userAgent = pendingUa,
                                 referrer = pendingRef,
                                 kind = kind

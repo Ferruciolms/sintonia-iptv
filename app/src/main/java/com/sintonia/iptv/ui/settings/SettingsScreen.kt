@@ -116,6 +116,7 @@ class SettingsViewModel @Inject constructor(
     val uiState: StateFlow<SettingsUiState> = combine(
         preferences.settings,
         providerRepository.observeProviders(),
+        syncScheduler.observeGlobalSyncStatus(),
         syncScheduler.observeManualSyncStatus(),
         appUpdateManager.state,
         toast

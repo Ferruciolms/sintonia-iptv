@@ -30,17 +30,23 @@ object StreamUrlBuilder {
 
     fun live(baseUrl: String, username: String, password: String, streamId: Long, ext: String = "ts"): String {
         val cleanExt = ext.trim().trimStart('.').ifBlank { "ts" }
-        return "${normalizeBaseUrl(baseUrl)}/live/$username/$password/$streamId.$cleanExt"
+        val u = encodePathSegment(username)
+        val p = encodePathSegment(password)
+        return "${normalizeBaseUrl(baseUrl)}/live/$u/$p/$streamId.$cleanExt"
     }
 
     fun movie(baseUrl: String, username: String, password: String, streamId: Long, ext: String = "mp4"): String {
         val cleanExt = ext.trim().trimStart('.').ifBlank { "mp4" }
-        return "${normalizeBaseUrl(baseUrl)}/movie/$username/$password/$streamId.$cleanExt"
+        val u = encodePathSegment(username)
+        val p = encodePathSegment(password)
+        return "${normalizeBaseUrl(baseUrl)}/movie/$u/$p/$streamId.$cleanExt"
     }
 
     fun episode(baseUrl: String, username: String, password: String, episodeId: Long, ext: String = "mp4"): String {
         val cleanExt = ext.trim().trimStart('.').ifBlank { "mp4" }
-        return "${normalizeBaseUrl(baseUrl)}/series/$username/$password/$episodeId.$cleanExt"
+        val u = encodePathSegment(username)
+        val p = encodePathSegment(password)
+        return "${normalizeBaseUrl(baseUrl)}/series/$u/$p/$episodeId.$cleanExt"
     }
 
     fun timeshift(
@@ -70,6 +76,11 @@ object StreamUrlBuilder {
         val cleanExt = ext.trim().trimStart('.').ifBlank { "ts" }
         val duration = durationMinutes.coerceAtLeast(1)
         val formattedStart = start.format(TIMESHIFT_FORMAT)
-        return "${normalizeBaseUrl(baseUrl)}/timeshift/$username/$password/$duration/$formattedStart/$streamId.$cleanExt"
+        val u = encodePathSegment(username)
+        val p = encodePathSegment(password)
+        return "${normalizeBaseUrl(baseUrl)}/timeshift/$u/$p/$duration/$formattedStart/$streamId.$cleanExt"
     }
+
+    private fun encodePathSegment(raw: String): String =
+        URLEncoder.encode(raw, "UTF-8").replace("+", "%20")
 }

@@ -2,7 +2,9 @@ package com.sintonia.iptv.data.repository
 
 import androidx.room.withTransaction
 import com.sintonia.iptv.data.local.CatalogDao
+import com.sintonia.iptv.data.local.CurationDao
 import com.sintonia.iptv.data.local.EpgDao
+import com.sintonia.iptv.data.local.LibraryDao
 import com.sintonia.iptv.data.local.ProviderDao
 import com.sintonia.iptv.data.local.ProviderEntity
 import com.sintonia.iptv.data.local.ProviderType
@@ -32,6 +34,8 @@ class ProviderRepository @Inject constructor(
     private val db: SintoniaDatabase,
     private val providerDao: ProviderDao,
     private val catalogDao: CatalogDao,
+    private val curationDao: CurationDao,
+    private val libraryDao: LibraryDao,
     private val epgDao: EpgDao,
     private val userStateDao: UserStateDao,
     private val searchDao: SearchDao,
@@ -87,7 +91,7 @@ class ProviderRepository @Inject constructor(
             serverUrl = normalizedUrl,
             username = username.trim(),
             encryptedPassword = cipher.encrypt(password),
-            epgUrl = StreamUrlBuilder.xmltvUrl(normalizedUrl, username.trim(), password),
+            epgUrl = "",
             serverTimezone = serverInfo?.timezone?.ifBlank { "UTC" } ?: "UTC",
             accountStatus = userInfo.status.ifBlank { "Active" },
             expDateEpochSec = userInfo.expDate,
@@ -136,6 +140,12 @@ class ProviderRepository @Inject constructor(
     suspend fun deleteProvider(providerId: Long) {
         db.withTransaction {
             catalogDao.deleteAllProviderCatalog(providerId)
+            curationDao.deleteCategoryPreferencesForProvider(providerId)
+            curationDao.deleteChannelLocksForProvider(providerId)
+            curationDao.deleteExtraEpgSourcesForProvider(providerId)
+            curationDao.deleteManualEpgMappingsForProvider(providerId)
+            libraryDao.deleteWatchlistForProvider(providerId)
+            libraryDao.deleteCollectionItemsForProvider(providerId)
             epgDao.deleteAllForProvider(providerId)
             userStateDao.deleteFavoritesForProvider(providerId)
             userStateDao.deleteHistoryForProvider(providerId)

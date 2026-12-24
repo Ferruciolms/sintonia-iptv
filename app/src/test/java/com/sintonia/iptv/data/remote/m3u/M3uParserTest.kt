@@ -19,11 +19,12 @@ class M3uParserTest {
             http://stream.example.com/series/dark_102.mkv
         """.trimIndent()
 
-        val playlist = M3uParser.parse(sample.byteInputStream())
-        assertEquals("http://epg.example.com/guide.xml.gz", playlist.epgUrl)
-        assertEquals(3, playlist.entries.size)
+        val entries = mutableListOf<M3uEntry>()
+        val epgUrl = M3uParser.parseStreaming(sample.byteInputStream()) { entries += it }
+        assertEquals("http://epg.example.com/guide.xml.gz", epgUrl)
+        assertEquals(3, entries.size)
 
-        val live = playlist.entries[0]
+        val live = entries[0]
         assertEquals("Globo, SP HD", live.title)
         assertEquals("globo.br", live.tvgId)
         assertEquals("Canais Abertos", live.groupTitle)
@@ -32,11 +33,11 @@ class M3uParserTest {
         assertEquals("http://ref.example.com", live.referrer)
         assertEquals(M3uEntryKind.LIVE, live.kind)
 
-        val movie = playlist.entries[1]
+        val movie = entries[1]
         assertEquals("O Poderoso Chefão", movie.title)
         assertEquals(M3uEntryKind.MOVIE, movie.kind)
 
-        val series = playlist.entries[2]
+        val series = entries[2]
         assertEquals("Dark S01E02", series.title)
         assertEquals(M3uEntryKind.SERIES, series.kind)
     }
