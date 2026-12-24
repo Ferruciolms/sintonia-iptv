@@ -4,8 +4,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.BufferedInputStream
@@ -13,6 +15,8 @@ import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Lightweight embedded HTTP/1.1 JSON server for LAN P2P sync (zero extra APK dependencies).
@@ -26,9 +30,12 @@ class LanSyncServer(
     private val getPeerSecret: suspend (peerDeviceId: String) -> String?,
     private val onExchangePayload: suspend (incoming: LanSyncPayload) -> LanSyncPayload
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    private val connectionSemaphore = Semaphore(MAX_CONCURRENT_CONNECTIONS)
+    private val failedPairAttempts = AtomicInteger(0)
+    private val pairLockoutUntilMs = AtomicLong(0L)
 
     val port: Int
         get() = serverSocket?.localPort ?: 0
@@ -38,13 +45,24 @@ class LanSyncServer(
 
     fun start(preferredPort: Int = 0): Int {
         if (isRunning) return port
+        if (!scope.isActive) {
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        }
         val socket = ServerSocket(preferredPort).apply { reuseAddress = true }
         serverSocket = socket
         acceptJob = scope.launch {
             while (isActive && !socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: break
+                if (!connectionSemaphore.tryAcquire()) {
+                    runCatching { client.close() }
+                    continue
+                }
                 launch {
-                    runCatching { handleClient(client) }
+                    try {
+                        runCatching { handleClient(client) }
+                    } finally {
+                        connectionSemaphore.release()
+                    }
                 }
             }
         }
@@ -56,6 +74,7 @@ class LanSyncServer(
         acceptJob = null
         runCatching { serverSocket?.close() }
         serverSocket = null
+        scope.cancel()
     }
 
     private suspend fun handleClient(socket: Socket) {
@@ -64,7 +83,16 @@ class LanSyncServer(
             val input = BufferedInputStream(client.getInputStream())
             val output = client.getOutputStream()
 
-            val request = runCatching { readHttpRequest(input) }.getOrNull() ?: return
+            val request = when (val readResult = runCatching { readHttpRequest(input) }.getOrNull()) {
+                is ReadRequestResult.Ok -> readResult.request
+                is ReadRequestResult.PayloadTooLarge -> {
+                    runCatching {
+                        writeJsonResponse(output, 413, "Payload Too Large", """{"error":"Payload excede o limite de 10 MB"}""")
+                    }
+                    return
+                }
+                null -> return
+            }
             val remoteHost = LanHostFormatter.sanitizeHost(client.inetAddress?.hostAddress.orEmpty())
 
             runCatching {
@@ -75,13 +103,24 @@ class LanSyncServer(
                     }
 
                     request.method == "POST" && request.path == "/sync/pair" -> {
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs < pairLockoutUntilMs.get()) {
+                            writeJsonResponse(output, 429, "Too Many Requests", """{"error":"Muitas tentativas. Aguarde para tentar novamente."}""")
+                            return
+                        }
                         val req = runCatching {
                             json.decodeFromString<LanPairRequest>(request.body.toString(Charsets.UTF_8))
                         }.getOrNull()
                         if (req == null || !validatePairingPin(req.pin)) {
+                            if (failedPairAttempts.incrementAndGet() >= MAX_PAIR_ATTEMPTS) {
+                                pairLockoutUntilMs.set(nowMs + PAIR_LOCKOUT_MS)
+                                failedPairAttempts.set(0)
+                            }
                             writeJsonResponse(output, 403, "Forbidden", """{"error":"PIN inválido ou expirado"}""")
                             return
                         }
+                        failedPairAttempts.set(0)
+                        pairLockoutUntilMs.set(0L)
                         val secret = LanHmacAuth.generateSharedSecret()
                         onPeerPaired(req.deviceId, req.deviceName, secret, remoteHost)
                         val resp = json.encodeToString(LanPairResponse(deviceId, deviceName, secret))
@@ -137,7 +176,12 @@ class LanSyncServer(
         val body: ByteArray
     )
 
-    private fun readHttpRequest(input: BufferedInputStream): HttpRequest? {
+    private sealed interface ReadRequestResult {
+        data class Ok(val request: HttpRequest) : ReadRequestResult
+        data object PayloadTooLarge : ReadRequestResult
+    }
+
+    private fun readHttpRequest(input: BufferedInputStream): ReadRequestResult? {
         val headerBytes = ByteArrayOutputStream()
         var state = 0
         while (true) {
@@ -169,7 +213,15 @@ class LanSyncServer(
             }
         }
 
-        val contentLength = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 10 * 1024 * 1024) ?: 0
+        val contentLengthHeader = headers["content-length"]
+        val contentLength = if (contentLengthHeader != null) {
+            val parsed = contentLengthHeader.toLongOrNull() ?: return null
+            if (parsed < 0L) return null
+            if (parsed > MAX_BODY_BYTES.toLong()) return ReadRequestResult.PayloadTooLarge
+            parsed.toInt()
+        } else {
+            0
+        }
         val body = ByteArray(contentLength)
         var readTotal = 0
         while (readTotal < contentLength) {
@@ -177,7 +229,8 @@ class LanSyncServer(
             if (n <= 0) break
             readTotal += n
         }
-        return HttpRequest(method, path, headers, if (readTotal == contentLength) body else body.copyOf(readTotal))
+        val req = HttpRequest(method, path, headers, if (readTotal == contentLength) body else body.copyOf(readTotal))
+        return ReadRequestResult.Ok(req)
     }
 
     private fun writeJsonResponse(
@@ -207,5 +260,12 @@ class LanSyncServer(
         output.write(sb.toString().toByteArray(Charsets.UTF_8))
         output.write(bodyBytes)
         output.flush()
+    }
+
+    companion object {
+        private const val MAX_CONCURRENT_CONNECTIONS = 16
+        private const val MAX_BODY_BYTES = 10 * 1024 * 1024
+        private const val MAX_PAIR_ATTEMPTS = 5
+        private const val PAIR_LOCKOUT_MS = 60_000L
     }
 }

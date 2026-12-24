@@ -48,4 +48,12 @@ class StreamUrlBuilderTest {
             url
         )
     }
+
+    @Test
+    fun encodesSpecialCharactersInStreamCredentials() {
+        assertEquals(
+            "http://iptv.local/live/user%20name/p%40ss%231%3F2/42.ts",
+            StreamUrlBuilder.live("http://iptv.local", "user name", "p@ss#1?2", 42L, "ts")
+        )
+    }
 }
