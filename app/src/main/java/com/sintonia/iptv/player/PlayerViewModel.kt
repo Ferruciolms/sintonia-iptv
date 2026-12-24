@@ -442,6 +442,71 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Called when playback reaches STATE_READY without rendering any video frame
+     * (silent black screen on unsupported 4K / HEVC Main10 streams).
+     * Immediately switches live channels to a compatible non-4K/non-HEVC variant
+     * or fails fast with a clear hardware message instead of retrying 3 times.
+     */
+    fun onUnsupportedVideoCodecOrResolution(
+        videoWidth: Int,
+        videoHeight: Int,
+        mimeType: String?
+    ) {
+        reconnectJob?.cancel()
+        reconnectAttempt = 0
+
+        val state = _uiState.value
+        val provider = activeProvider
+        val curCh = state.currentChannel
+        if (curCh != null && state.channelVariants.size > 1 && provider != null) {
+            failedVariantIds += curCh.streamId
+            val nextVariant = StreamResiliencePolicy.selectBestCompatibleVariant(
+                variants = state.channelVariants,
+                failedVariantIds = failedVariantIds,
+                currentStreamId = curCh.streamId
+            )
+            if (nextVariant != null) {
+                hasTriedFormatFallback = false
+                viewModelScope.launch {
+                    val currentLabel = state.channelVariants
+                        .firstOrNull { it.channel.streamId == curCh.streamId }
+                        ?.qualityLabel
+                        ?: curCh.name
+                    _uiState.update {
+                        it.copy(
+                            errorMessage = null,
+                            reconnectMessage = "$currentLabel não suportado. Alternando para ${nextVariant.qualityLabel}…"
+                        )
+                    }
+                    delay(350L)
+                    val altStream = catalogRepository.buildLiveStream(provider, nextVariant.channel)
+                    _uiState.update {
+                        it.copy(
+                            stream = altStream,
+                            currentChannel = nextVariant.channel,
+                            retryNonce = it.retryNonce + 1
+                        )
+                    }
+                }
+                return
+            }
+        }
+
+        val message = StreamResiliencePolicy.buildUnsupportedVideoMessage(
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+            mimeType = mimeType,
+            title = state.stream?.title.orEmpty()
+        )
+        _uiState.update {
+            it.copy(
+                reconnectMessage = null,
+                errorMessage = message
+            )
+        }
+    }
+
     fun stepBackTimeshift(rewindSeconds: Long = 30L) {
         val state = _uiState.value
         val provider = activeProvider ?: return
