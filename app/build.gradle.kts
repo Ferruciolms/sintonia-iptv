@@ -9,8 +9,8 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 2
-val appVersionName = (findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.1"
+val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 3
+val appVersionName = (findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.1.1"
 
 base {
     archivesName.set("Sintonia-v$appVersionName-b$appVersionCode")
