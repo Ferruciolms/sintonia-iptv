@@ -72,6 +72,7 @@ import com.sintonia.iptv.sync.ActiveSyncStatus
 import com.sintonia.iptv.sync.CatalogSyncCoordinator
 import com.sintonia.iptv.sync.SyncScheduler
 import com.sintonia.iptv.sync.gateDuringSync
+import com.sintonia.iptv.ui.components.HistoryItemOptionsDialog
 import com.sintonia.iptv.ui.components.LandscapeMediaCard
 import com.sintonia.iptv.ui.components.PosterCard
 import com.sintonia.iptv.ui.components.TvPrimaryButton
@@ -91,11 +92,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @Immutable
@@ -247,6 +250,17 @@ class HomeViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
+    fun removeFromHistory(item: RecommendationItem) {
+        viewModelScope.launch {
+            val provider = providerRepository.getActiveProvider() ?: return@launch
+            val profileId = preferences.settings.first().activeProfileId
+            when (item.contentType) {
+                ContentType.SERIES -> userStateRepository.removeSeriesFromHistory(provider.id, item.contentId, profileId)
+                else -> userStateRepository.removeHistoryItem(provider.id, item.contentType, item.contentId, profileId)
+            }
+        }
+    }
+
     private data class UserHomeData(
         val history: List<WatchHistoryEntity>,
         val favorites: List<FavoriteEntity>,
@@ -277,6 +291,7 @@ fun HomeScreen(
     val isTv = LocalIsTv.current
     val lowPerf = LocalLowPerfDevice.current
     val isPhoneLandscape = !isTv && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var historyOptionsItem by remember { mutableStateOf<RecommendationItem?>(null) }
     // Isolated MutableStateFlow: focusing a card NEVER recomposes the Home rows LazyColumn!
     val focusedHeroFlow = remember { MutableStateFlow<RecommendationItem?>(null) }
 
@@ -343,6 +358,7 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     items(state.feed.rows, key = { it.id }) { row ->
+                        val isHistoryRow = row.id == "continue_watching" || row.id == "your_channels"
                         HomeMediaRow(
                             row = row,
                             isTv = true,
@@ -350,7 +366,8 @@ fun HomeScreen(
                                 if (row.id == "continue_watching") handleDirectPlay(item)
                                 else handleItemClick(item)
                             },
-                            onItemFocused = { item -> focusedHeroFlow.value = item }
+                            onItemFocused = { item -> focusedHeroFlow.value = item },
+                            onItemLongClick = if (isHistoryRow) { item -> historyOptionsItem = item } else null
                         )
                     }
                 }
@@ -393,6 +410,7 @@ fun HomeScreen(
                 }
             } else {
                 items(state.feed.rows, key = { it.id }) { row ->
+                    val isHistoryRow = row.id == "continue_watching" || row.id == "your_channels"
                     HomeMediaRow(
                         row = row,
                         isTv = false,
@@ -400,11 +418,21 @@ fun HomeScreen(
                             if (row.id == "continue_watching") handleDirectPlay(item)
                             else handleItemClick(item)
                         },
-                        onItemFocused = null
+                        onItemFocused = null,
+                        onItemLongClick = if (isHistoryRow) { item -> historyOptionsItem = item } else null
                     )
                 }
             }
         }
+    }
+
+    historyOptionsItem?.let { item ->
+        HistoryItemOptionsDialog(
+            title = item.title,
+            onOpen = { handleItemClick(item) },
+            onRemove = { viewModel.removeFromHistory(item) },
+            onDismiss = { historyOptionsItem = null }
+        )
     }
 }
 
@@ -446,7 +474,8 @@ private fun HomeMediaRow(
     row: RecommendationRow,
     isTv: Boolean,
     onItemClick: (RecommendationItem) -> Unit,
-    onItemFocused: ((RecommendationItem) -> Unit)?
+    onItemFocused: ((RecommendationItem) -> Unit)?,
+    onItemLongClick: ((RecommendationItem) -> Unit)? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -469,7 +498,8 @@ private fun HomeMediaRow(
                         isLive = item.isLive,
                         progressFraction = item.progressFraction,
                         onClick = { onItemClick(item) },
-                        onFocused = onItemFocused?.let { cb -> { cb(item) } }
+                        onFocused = onItemFocused?.let { cb -> { cb(item) } },
+                        onLongClick = onItemLongClick?.let { cb -> { cb(item) } }
                     )
                 } else {
                     PosterCard(
@@ -479,7 +509,8 @@ private fun HomeMediaRow(
                         rating = item.rating,
                         progressFraction = item.progressFraction,
                         onClick = { onItemClick(item) },
-                        onFocused = onItemFocused?.let { cb -> { cb(item) } }
+                        onFocused = onItemFocused?.let { cb -> { cb(item) } },
+                        onLongClick = onItemLongClick?.let { cb -> { cb(item) } }
                     )
                 }
             }
