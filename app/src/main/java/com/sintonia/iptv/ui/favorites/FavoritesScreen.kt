@@ -1,6 +1,8 @@
 package com.sintonia.iptv.ui.favorites
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -20,7 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import com.sintonia.iptv.ui.components.SintoniaTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +57,7 @@ import com.sintonia.iptv.data.repository.ProviderRepository
 import com.sintonia.iptv.data.repository.UserStateRepository
 import com.sintonia.iptv.domain.catalog.displayTitle
 import com.sintonia.iptv.ui.components.CategoryPill
+import com.sintonia.iptv.ui.components.HistoryItemOptionsDialog
 import com.sintonia.iptv.ui.components.LandscapeMediaCard
 import com.sintonia.iptv.ui.components.PosterCard
 import com.sintonia.iptv.ui.components.TvPrimaryButton
@@ -206,6 +213,18 @@ class FavoritesViewModel @Inject constructor(
         }
     }
 
+    fun removeHistoryItem(item: FavoriteDisplayItem) {
+        viewModelScope.launch {
+            val provider = providerRepository.getActiveProvider() ?: return@launch
+            val profileId = preferences.settings.first().activeProfileId
+            if (item.contentType == ContentType.SERIES) {
+                userStateRepository.removeSeriesFromHistory(provider.id, item.contentId, profileId)
+            } else {
+                userStateRepository.removeHistoryItem(provider.id, item.contentType, item.contentId, profileId)
+            }
+        }
+    }
+
     private data class UserLists(
         val providerId: Long,
         val favorites: List<FavoriteEntity>,
@@ -225,9 +244,11 @@ fun FavoritesScreen(
     viewModel: FavoritesViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val isTv = com.sintonia.iptv.ui.theme.LocalIsTv.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var typeFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var newCollectionName by remember { mutableStateOf("") }
+    var historyOptionsItem by remember { mutableStateOf<FavoriteDisplayItem?>(null) }
 
     Column(
         modifier = Modifier
@@ -367,29 +388,69 @@ fun FavoritesScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 items(itemsToDisplay, key = { "${selectedTab}_${it.contentType}_${it.contentId}" }) { item ->
-                    if (item.contentType == ContentType.LIVE) {
-                        LandscapeMediaCard(
-                            title = item.title,
-                            subtitle = "Ao vivo",
-                            imageUrl = item.imageUrl,
-                            isLive = true,
-                            onClick = { onPlayLive(item.contentId) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        PosterCard(
-                            title = item.title,
-                            posterUrl = item.imageUrl,
-                            rating = item.rating,
-                            onClick = {
-                                if (item.contentType == ContentType.MOVIE) onOpenMovie(item.contentId)
-                                else onOpenSeries(item.contentId)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (item.contentType == ContentType.LIVE) {
+                            LandscapeMediaCard(
+                                title = item.title,
+                                subtitle = "Ao vivo",
+                                imageUrl = item.imageUrl,
+                                isLive = true,
+                                onClick = { onPlayLive(item.contentId) },
+                                onLongClick = if (selectedTab == 3) { { historyOptionsItem = item } } else null,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            PosterCard(
+                                title = item.title,
+                                posterUrl = item.imageUrl,
+                                rating = item.rating,
+                                onClick = {
+                                    if (item.contentType == ContentType.MOVIE) onOpenMovie(item.contentId)
+                                    else onOpenSeries(item.contentId)
+                                },
+                                onLongClick = if (selectedTab == 3) { { historyOptionsItem = item } } else null,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (selectedTab == 3 && !isTv) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xCC0E1118),
+                                border = BorderStroke(1.dp, SintoniaColors.Border),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(30.dp)
+                                    .clickable { viewModel.removeHistoryItem(item) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Remover do histórico",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    historyOptionsItem?.let { item ->
+        HistoryItemOptionsDialog(
+            title = item.title,
+            onOpen = {
+                when (item.contentType) {
+                    ContentType.LIVE -> onPlayLive(item.contentId)
+                    ContentType.MOVIE -> onOpenMovie(item.contentId)
+                    else -> onOpenSeries(item.contentId)
+                }
+            },
+            onRemove = { viewModel.removeHistoryItem(item) },
+            onDismiss = { historyOptionsItem = null }
+        )
     }
 }

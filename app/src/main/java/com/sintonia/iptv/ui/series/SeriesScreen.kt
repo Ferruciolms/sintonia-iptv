@@ -96,6 +96,7 @@ import com.sintonia.iptv.sync.CatalogSyncCoordinator
 import com.sintonia.iptv.sync.gateDuringSync
 import com.sintonia.iptv.ui.components.CategoryPill
 import com.sintonia.iptv.ui.components.CategorySidebar
+import com.sintonia.iptv.ui.components.HistoryItemOptionsDialog
 import com.sintonia.iptv.ui.components.FocusableCard
 import com.sintonia.iptv.ui.components.MobileCategoryDropdown
 import com.sintonia.iptv.ui.components.PosterCard
@@ -331,6 +332,7 @@ fun SeriesScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isTv = LocalIsTv.current
+    var historyOptionsSeries by remember { mutableStateOf<SeriesEntity?>(null) }
     val isPhoneLandscape = !isTv && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val showSidebar = isTv || isPhoneLandscape
     val gridState = rememberLazyGridState()
@@ -450,9 +452,12 @@ fun SeriesScreen(
                                 posterUrl = item.posterUrl,
                                 rating = item.rating,
                                 onClick = { onOpenSeries(item.seriesId) },
+                                onLongClick = if (state.selectedCategoryId == SeriesSpecialCategory.HISTORY) {
+                                    { historyOptionsSeries = item }
+                                } else null,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            if (state.selectedCategoryId == SeriesSpecialCategory.HISTORY) {
+                            if (state.selectedCategoryId == SeriesSpecialCategory.HISTORY && !isTv) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
                                     color = Color(0xCC0E1118),
@@ -478,6 +483,15 @@ fun SeriesScreen(
                 }
             }
         }
+    }
+
+    historyOptionsSeries?.let { series ->
+        HistoryItemOptionsDialog(
+            title = series.displayTitle(),
+            onOpen = { onOpenSeries(series.seriesId) },
+            onRemove = { viewModel.removeFromHistory(series.seriesId) },
+            onDismiss = { historyOptionsSeries = null }
+        )
     }
 }
 
@@ -660,6 +674,7 @@ fun SeriesDetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val isTv = LocalIsTv.current
+    var historyOptionsSeries by remember { mutableStateOf<SeriesEntity?>(null) }
     var showCollectionsDialog by remember { mutableStateOf(false) }
     val playFocusRequester = remember { FocusRequester() }
 

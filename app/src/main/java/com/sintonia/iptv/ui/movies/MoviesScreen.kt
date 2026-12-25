@@ -95,6 +95,7 @@ import com.sintonia.iptv.sync.CatalogSyncCoordinator
 import com.sintonia.iptv.sync.gateDuringSync
 import com.sintonia.iptv.ui.components.CategoryPill
 import com.sintonia.iptv.ui.components.CategorySidebar
+import com.sintonia.iptv.ui.components.HistoryItemOptionsDialog
 import com.sintonia.iptv.ui.components.Formatters
 import com.sintonia.iptv.ui.components.MobileCategoryDropdown
 import com.sintonia.iptv.ui.components.PosterCard
@@ -328,6 +329,7 @@ fun MoviesScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isTv = LocalIsTv.current
+    var historyOptionsMovie by remember { mutableStateOf<MovieEntity?>(null) }
     val isPhoneLandscape = !isTv && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val showSidebar = isTv || isPhoneLandscape
     val gridState = rememberLazyGridState()
@@ -448,9 +450,12 @@ fun MoviesScreen(
                                 posterUrl = movie.posterUrl,
                                 rating = movie.rating,
                                 onClick = { onOpenMovie(movie.streamId) },
+                                onLongClick = if (state.selectedCategoryId == MovieSpecialCategory.HISTORY) {
+                                    { historyOptionsMovie = movie }
+                                } else null,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            if (state.selectedCategoryId == MovieSpecialCategory.HISTORY) {
+                            if (state.selectedCategoryId == MovieSpecialCategory.HISTORY && !isTv) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
                                     color = Color(0xCC0E1118),
@@ -476,6 +481,15 @@ fun MoviesScreen(
                 }
             }
         }
+    }
+
+    historyOptionsMovie?.let { movie ->
+        HistoryItemOptionsDialog(
+            title = movie.displayTitle(),
+            onOpen = { onOpenMovie(movie.streamId) },
+            onRemove = { viewModel.removeFromHistory(movie.streamId) },
+            onDismiss = { historyOptionsMovie = null }
+        )
     }
 }
 
@@ -612,6 +626,7 @@ fun MovieDetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val isTv = LocalIsTv.current
+    var historyOptionsMovie by remember { mutableStateOf<MovieEntity?>(null) }
     var showCollectionsDialog by remember { mutableStateOf(false) }
     val playFocusRequester = remember { FocusRequester() }
 

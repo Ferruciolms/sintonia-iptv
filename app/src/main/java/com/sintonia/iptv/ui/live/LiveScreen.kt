@@ -237,6 +237,7 @@ fun LiveScreen(
                             programs = state.currentPrograms,
                             favoriteIds = state.favoriteIds,
                             isLocked = viewModel::isChannelLocked,
+                            isHistoryCategory = state.selectedCategoryId == LiveSpecialCategory.HISTORY,
                             previewStreamFlow = viewModel.previewStream,
                             allowAutoPreview = allowAutoPreview,
                             playerFactory = viewModel.playerFactory,
@@ -248,6 +249,7 @@ fun LiveScreen(
                             },
                             onToggleFavorite = viewModel::toggleFavorite,
                             onMapEpg = viewModel::openManualEpgMapper,
+                            onRemoveFromHistory = viewModel::removeFromHistory,
                             modifier = Modifier
                                 .weight(0.85f)
                                 .fillMaxHeight()
@@ -409,12 +411,14 @@ private fun IsolatedTvChannelDetailPane(
     programs: Map<String, ProgramEntity>,
     favoriteIds: Set<Long>,
     isLocked: (ChannelEntity) -> Boolean,
+    isHistoryCategory: Boolean,
     previewStreamFlow: StateFlow<PlayableStream?>,
     allowAutoPreview: Boolean,
     playerFactory: PlayerFactory,
     onPlay: (ChannelEntity) -> Unit,
     onToggleFavorite: (Long) -> Unit,
     onMapEpg: (ChannelEntity) -> Unit,
+    onRemoveFromHistory: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val focused by focusedGroupFlow.collectAsStateWithLifecycle()
@@ -425,11 +429,13 @@ private fun IsolatedTvChannelDetailPane(
         program = programs[group.primary.epgChannelId],
         isFavorite = group.variants.any { it.channel.streamId in favoriteIds },
         isLocked = isLocked(group.primary),
+        isHistoryCategory = isHistoryCategory,
         previewStream = if (allowAutoPreview) previewStream else null,
         playerFactory = playerFactory,
         onPlay = { onPlay(group.primary) },
         onToggleFavorite = { onToggleFavorite(group.primary.streamId) },
         onMapEpg = { onMapEpg(group.primary) },
+        onRemoveFromHistory = { onRemoveFromHistory(group.primary.streamId) },
         modifier = modifier
     )
 }
@@ -440,11 +446,13 @@ private fun TvChannelDetailPane(
     program: ProgramEntity?,
     isFavorite: Boolean,
     isLocked: Boolean,
+    isHistoryCategory: Boolean,
     previewStream: PlayableStream?,
     playerFactory: PlayerFactory,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
     onMapEpg: () -> Unit,
+    onRemoveFromHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -579,11 +587,20 @@ private fun TvChannelDetailPane(
                     onClick = onToggleFavorite,
                     modifier = Modifier.weight(1f)
                 )
-                TvSecondaryButton(
-                    label = "EPG",
-                    icon = Icons.Rounded.CalendarMonth,
-                    onClick = onMapEpg
-                )
+                if (isHistoryCategory) {
+                    TvSecondaryButton(
+                        label = "Remover",
+                        icon = Icons.Rounded.DeleteOutline,
+                        iconTint = SintoniaColors.LiveRed,
+                        onClick = onRemoveFromHistory
+                    )
+                } else {
+                    TvSecondaryButton(
+                        label = "EPG",
+                        icon = Icons.Rounded.CalendarMonth,
+                        onClick = onMapEpg
+                    )
+                }
             }
         }
     }

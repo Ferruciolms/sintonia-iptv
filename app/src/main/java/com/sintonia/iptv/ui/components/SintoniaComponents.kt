@@ -3,9 +3,11 @@ package com.sintonia.iptv.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -31,8 +33,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -356,6 +360,7 @@ fun TvSelectableDialogRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
     title: String,
@@ -367,7 +372,8 @@ fun PosterCard(
     rating: Double = 0.0,
     progressFraction: Float? = null,
     width: Dp = 152.dp,
-    onFocused: (() -> Unit)? = null
+    onFocused: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isTv = LocalIsTv.current
@@ -393,7 +399,41 @@ fun PosterCard(
             .width(width)
             .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
             .focusable(interactionSource = interactionSource)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .then(
+                if (onLongClick != null) {
+                    var longPressConsumed by remember { mutableStateOf(false) }
+                    Modifier.onPreviewKeyEvent { keyEvent ->
+                        val key = keyEvent.key
+                        val isConfirmKey = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
+                        when {
+                            isConfirmKey && keyEvent.type == KeyEventType.KeyDown -> {
+                                val native = keyEvent.nativeKeyEvent
+                                if (native.repeatCount == 0) {
+                                    longPressConsumed = false
+                                    false
+                                } else if (!longPressConsumed && (native.isLongPress || native.repeatCount >= 1)) {
+                                    longPressConsumed = true
+                                    onLongClick()
+                                    true
+                                } else {
+                                    longPressConsumed
+                                }
+                            }
+                            isConfirmKey && keyEvent.type == KeyEventType.KeyUp && longPressConsumed -> {
+                                longPressConsumed = false
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                } else Modifier
+            )
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Box(
             modifier = Modifier
@@ -497,6 +537,7 @@ fun PosterCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LandscapeMediaCard(
     title: String,
@@ -508,7 +549,8 @@ fun LandscapeMediaCard(
     isLive: Boolean = false,
     progressFraction: Float? = null,
     width: Dp = 252.dp,
-    onFocused: (() -> Unit)? = null
+    onFocused: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isTv = LocalIsTv.current
@@ -536,7 +578,41 @@ fun LandscapeMediaCard(
             .width(width)
             .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
             .focusable(interactionSource = interactionSource)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .then(
+                if (onLongClick != null) {
+                    var longPressConsumed by remember { mutableStateOf(false) }
+                    Modifier.onPreviewKeyEvent { keyEvent ->
+                        val key = keyEvent.key
+                        val isConfirmKey = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
+                        when {
+                            isConfirmKey && keyEvent.type == KeyEventType.KeyDown -> {
+                                val native = keyEvent.nativeKeyEvent
+                                if (native.repeatCount == 0) {
+                                    longPressConsumed = false
+                                    false
+                                } else if (!longPressConsumed && (native.isLongPress || native.repeatCount >= 1)) {
+                                    longPressConsumed = true
+                                    onLongClick()
+                                    true
+                                } else {
+                                    longPressConsumed
+                                }
+                            }
+                            isConfirmKey && keyEvent.type == KeyEventType.KeyUp && longPressConsumed -> {
+                                longPressConsumed = false
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                } else Modifier
+            )
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Box(
             modifier = Modifier
@@ -960,6 +1036,86 @@ fun SintoniaTextField(
                 if (trailingIcon != null) {
                     trailingIcon()
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Monochrome OLED context menu opened on long-press (holding OK on Fire TV / Android TV
+ * or pressing and holding on touch) for History items across Biblioteca, Filmes and Séries.
+ */
+@Composable
+fun HistoryItemOptionsDialog(
+    title: String,
+    onOpen: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isTv = LocalIsTv.current
+    val removeFocus = remember { FocusRequester() }
+    // Swallow trailing KeyDown repeats and KeyUp from the long-press OK that opened this dialog
+    var readyForConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (isTv) {
+            runCatching { removeFocus.requestFocus() }
+        }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xF5121216),
+            border = BorderStroke(1.dp, SintoniaColors.Border),
+            modifier = Modifier.onPreviewKeyEvent { keyEvent ->
+                val key = keyEvent.key
+                val isConfirmKey = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
+                if (!isConfirmKey) return@onPreviewKeyEvent false
+                when (keyEvent.type) {
+                    KeyEventType.KeyDown -> {
+                        if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                            readyForConfirm = true
+                            false
+                        } else {
+                            !readyForConfirm
+                        }
+                    }
+                    KeyEventType.KeyUp -> {
+                        if (!readyForConfirm) {
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            }
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                TvSecondaryButton(
+                    label = "Remover do histórico",
+                    icon = Icons.Rounded.DeleteOutline,
+                    iconTint = SintoniaColors.LiveRed,
+                    onClick = {
+                        onDismiss()
+                        onRemove()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(removeFocus)
+                )
             }
         }
     }
