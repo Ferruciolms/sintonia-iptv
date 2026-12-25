@@ -801,13 +801,23 @@ private fun EpgReminderBannerHost(
 ) {
     val alert by alertFlow.collectAsStateWithLifecycle()
     val current = alert ?: return
+    val isTv = LocalIsTv.current
+    val watchFocusRequester = remember(current.reminderId) { FocusRequester() }
 
     LaunchedEffect(current.reminderId) {
+        if (isTv) {
+            kotlinx.coroutines.delay(60L)
+            runCatching { watchFocusRequester.requestFocus() }
+        }
         kotlinx.coroutines.delay(30_000L)
         onDismiss(current)
     }
 
-    val isTv = LocalIsTv.current
+    // Pressing Back on TV/mobile dismisses the floating reminder banner cleanly
+    BackHandler(enabled = true) {
+        onDismiss(current)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -820,7 +830,8 @@ private fun EpgReminderBannerHost(
             color = Color(0xF5121216),
             border = BorderStroke(1.dp, SintoniaColors.Border),
             shadowElevation = 12.dp,
-            modifier = if (isTv) Modifier.width(340.dp) else Modifier.fillMaxWidth()
+            modifier = (if (isTv) Modifier.width(340.dp) else Modifier.fillMaxWidth())
+                .focusGroup()
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -861,7 +872,8 @@ private fun EpgReminderBannerHost(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     com.sintonia.iptv.ui.components.TvPrimaryButton(
                         label = "Assistir",
-                        onClick = { onWatchChannel(current) }
+                        onClick = { onWatchChannel(current) },
+                        modifier = Modifier.focusRequester(watchFocusRequester)
                     )
                     com.sintonia.iptv.ui.components.TvSecondaryButton(
                         label = "Dispensar",
