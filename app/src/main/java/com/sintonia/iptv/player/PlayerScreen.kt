@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
 import android.util.Rational
@@ -106,6 +107,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -1747,11 +1749,28 @@ private fun FullLiveChannelDrawer(
     }
 
     val nowMs = System.currentTimeMillis()
-    val drawerWidth = if (isTv) 620.dp else 360.dp
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val useTwoColumns = isTv || isLandscape
+    val drawerWidth = when {
+        isTv -> 620.dp
+        isLandscape -> 520.dp
+        else -> 360.dp
+    }
+    val groupsColWidth = if (isTv) 210.dp else 180.dp
     val channelsListState = rememberLazyListState()
+    val groupsListState = rememberLazyListState()
     val focusTargetChannelId = remember(filteredChannels, currentChannel?.streamId) {
         filteredChannels.firstOrNull { it.streamId == currentChannel?.streamId }?.streamId
             ?: filteredChannels.firstOrNull()?.streamId
+    }
+
+    LaunchedEffect(useTwoColumns, selectedFilter) {
+        if (useTwoColumns) {
+            val catIdx = categories.indexOfFirst { it.categoryId == selectedFilter }
+            if (catIdx >= 0) {
+                groupsListState.scrollToItem(catIdx + 4) // header + Favorites + Recents + All
+            }
+        }
     }
 
     LaunchedEffect(selectedFilter, focusTargetChannelId) {
@@ -1769,13 +1788,14 @@ private fun FullLiveChannelDrawer(
                 .width(drawerWidth)
                 .then(if (!isTv) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier)
         ) {
-            if (isTv) {
+            if (useTwoColumns) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
+                        state = groupsListState,
                         contentPadding = PaddingValues(14.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
-                            .width(210.dp)
+                            .width(groupsColWidth)
                             .fillMaxHeight()
                             .background(Color(0x66000000))
                     ) {
@@ -1853,19 +1873,33 @@ private fun FullLiveChannelDrawer(
                 Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
                     Text("Canais ao vivo", style = MaterialTheme.typography.titleLarge, color = Color.White)
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DrawerCompactTab("Todos", selectedFilter == DrawerSpecialFilter.ALL) {
-                            selectedFilter = DrawerSpecialFilter.ALL
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        item(key = DrawerSpecialFilter.FAVORITES) {
+                            DrawerCompactTab("Favoritos (${favoriteIds.size})", selectedFilter == DrawerSpecialFilter.FAVORITES) {
+                                selectedFilter = DrawerSpecialFilter.FAVORITES
+                            }
                         }
-                        DrawerCompactTab("Favoritos", selectedFilter == DrawerSpecialFilter.FAVORITES) {
-                            selectedFilter = DrawerSpecialFilter.FAVORITES
+                        item(key = DrawerSpecialFilter.RECENTS) {
+                            DrawerCompactTab("Recentes", selectedFilter == DrawerSpecialFilter.RECENTS) {
+                                selectedFilter = DrawerSpecialFilter.RECENTS
+                            }
                         }
-                        DrawerCompactTab("Recentes", selectedFilter == DrawerSpecialFilter.RECENTS) {
-                            selectedFilter = DrawerSpecialFilter.RECENTS
+                        item(key = DrawerSpecialFilter.ALL) {
+                            DrawerCompactTab("Todos", selectedFilter == DrawerSpecialFilter.ALL) {
+                                selectedFilter = DrawerSpecialFilter.ALL
+                            }
+                        }
+                        items(categories, key = { it.categoryId }) { cat ->
+                            DrawerCompactTab(cat.name, selectedFilter == cat.categoryId) {
+                                selectedFilter = cat.categoryId
+                            }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LazyColumn(state = channelsListState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(filteredChannels, key = { it.streamId }) { ch ->
                             DrawerChannelRow(
                                 channel = ch,
