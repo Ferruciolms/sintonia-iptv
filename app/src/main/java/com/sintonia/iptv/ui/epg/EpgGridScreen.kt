@@ -1,13 +1,20 @@
 package com.sintonia.iptv.ui.epg
 
+import android.Manifest
 import android.content.res.Configuration
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -42,18 +50,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,6 +76,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.sintonia.iptv.SintoniaImages
 import com.sintonia.iptv.data.local.ChannelEntity
+import com.sintonia.iptv.data.local.EpgReminderEntity
+import com.sintonia.iptv.sync.EpgReminderScheduler
 import com.sintonia.iptv.data.local.ProgramEntity
 import com.sintonia.iptv.ui.components.CategoryPill
 import com.sintonia.iptv.ui.components.CategorySidebar
@@ -75,12 +90,18 @@ import com.sintonia.iptv.ui.theme.LocalIsTv
 import com.sintonia.iptv.ui.theme.SintoniaColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val CHANNEL_COL_WIDTH = 148.dp
+private val MOBILE_CHANNEL_COL_WIDTH = 124.dp
+private val MOBILE_SLOT_WIDTH = 136.dp
 private val ROW_HEIGHT = 64.dp
+private val MOBILE_ROW_HEIGHT = 72.dp
 
 /**
  * Fire Stick-optimized 4-hour sliding window EPG grid (zero shared ScrollState, >85% fewer composables),
@@ -94,9 +115,31 @@ fun EpgGridScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val isTv = LocalIsTv.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val isPhoneLandscape = !isTv && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val showSidebar = isTv || isPhoneLandscape
+    // On mobile (including landscape), use the compact dropdown to maximize EPG grid width
+    val showSidebar = isTv
+    val channelColWidth = if (isTv) CHANNEL_COL_WIDTH else MOBILE_CHANNEL_COL_WIDTH
+    val rowHeight = if (isTv) ROW_HEIGHT else MOBILE_ROW_HEIGHT
+    val timelineScroll = if (!isTv) rememberScrollState() else null
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var scrollToNowNonce by remember { mutableLongStateOf(1L) }
+
+    // On mobile, load a continuous 4-day window (-1..+2) so horizontal swipe never hits -2h/+2h walls
+    LaunchedEffect(isTv) {
+        if (!isTv) {
+            viewModel.enableContinuousTimeline()
+        }
+    }
+    var showRemindersDialog by remember { mutableStateOf(false) }
+    val remindedKeys = remember(state.upcomingReminders) {
+        state.upcomingReminders.map { it.channelStreamId to it.startEpochMs }.toSet()
+    }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
 
     // Keep red "Now" line live every 60 seconds
     LaunchedEffect(Unit) {
@@ -150,55 +193,147 @@ fun EpgGridScreen(
                 isTv = isTv
             )
 
-            // Day pills + 4-hour window stepper (-2h / Agora / +2h)
+            // Day pills + controls
             val ptBr = remember { Locale("pt", "BR") }
             val dayFmt = remember { DateTimeFormatter.ofPattern("EEE dd/MM", ptBr) }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            ) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items((-3..7).toList()) { offset ->
-                        val label = when (offset) {
-                            -1 -> "Ontem"
-                            0 -> "Hoje"
-                            1 -> "Amanhã"
-                            else -> LocalDate.now().plusDays(offset.toLong()).format(dayFmt)
-                                .replaceFirstChar { it.titlecase(ptBr) }
-                        }
-                        CategoryPill(
-                            label = label,
-                            selected = state.dayOffset == offset,
-                            onClick = { viewModel.selectDay(offset) }
-                        )
+            val shortDateFmt = remember { DateTimeFormatter.ofPattern("dd/MM", ptBr) }
+            val zone = remember { ZoneId.systemDefault() }
+            val today = remember(nowMs / 3_600_000L) { LocalDate.now(zone) }
+
+            val slotStepMinutes = 30
+            val totalWindowHours = ((state.windowEndEpochMs - state.windowStartEpochMs) / 3_600_000L)
+                .toInt()
+                .coerceAtLeast(EpgWindowHelper.WINDOW_HOURS)
+            val slotCount = (totalWindowHours * 60) / slotStepMinutes
+            val mobileTrackWidth = MOBILE_SLOT_WIDTH * slotCount
+            val mobileTrackPx = with(density) { mobileTrackWidth.toPx() }.coerceAtLeast(1f)
+            val windowDurationMs = (state.windowEndEpochMs - state.windowStartEpochMs).coerceAtLeast(1L)
+
+            // Dynamically track the visible day chip as the user scrolls horizontally across midnight
+            val activeScrollDayOffset by remember(timelineScroll, state.windowStartEpochMs, windowDurationMs, mobileTrackPx, today) {
+                derivedStateOf {
+                    if (timelineScroll == null) {
+                        state.dayOffset
+                    } else {
+                        val frac = (timelineScroll.value / mobileTrackPx).coerceIn(0f, 1f)
+                        val visibleMs = state.windowStartEpochMs + (windowDurationMs * frac).toLong() + 30 * 60_000L
+                        val visibleDate = Instant.ofEpochMilli(visibleMs).atZone(zone).toLocalDate()
+                        java.time.temporal.ChronoUnit.DAYS.between(today, visibleDate).toInt()
                     }
                 }
-                TvSecondaryButton(
-                    label = "-2h",
-                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    onClick = { viewModel.shiftHours(-EpgWindowHelper.STEP_HOURS) }
-                )
-                TvSecondaryButton(
-                    label = "Agora",
-                    icon = Icons.Rounded.Schedule,
-                    onClick = viewModel::jumpToNow
-                )
-                TvSecondaryButton(
-                    label = "+2h",
-                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    onClick = { viewModel.shiftHours(EpgWindowHelper.STEP_HOURS) }
-                )
+            }
+
+            if (isTv) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items((-3..7).toList()) { offset ->
+                            val label = when (offset) {
+                                -1 -> "Ontem"
+                                0 -> "Hoje"
+                                1 -> "Amanhã"
+                                else -> today.plusDays(offset.toLong()).format(dayFmt)
+                                    .replaceFirstChar { it.titlecase(ptBr) }
+                            }
+                            CategoryPill(
+                                label = label,
+                                selected = state.dayOffset == offset,
+                                onClick = { viewModel.selectDay(offset) }
+                            )
+                        }
+                    }
+                    TvSecondaryButton(
+                        label = "-2h",
+                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        onClick = { viewModel.shiftHours(-EpgWindowHelper.STEP_HOURS) }
+                    )
+                    TvSecondaryButton(
+                        label = "Agora",
+                        icon = Icons.Rounded.Schedule,
+                        onClick = {
+                            viewModel.jumpToNow()
+                            scrollToNowNonce++
+                        }
+                    )
+                    TvSecondaryButton(
+                        label = "+2h",
+                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        onClick = { viewModel.shiftHours(EpgWindowHelper.STEP_HOURS) }
+                    )
+                    TvSecondaryButton(
+                        label = if (state.upcomingReminders.isEmpty()) "Lembretes" else "Lembretes (${state.upcomingReminders.size})",
+                        icon = Icons.Rounded.NotificationsActive,
+                        onClick = { showRemindersDialog = true }
+                    )
+                }
+            } else {
+                val continuousDays = listOf(-1, 0, 1, 2)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(continuousDays) { offset ->
+                            val label = when (offset) {
+                                -1 -> "Ontem"
+                                0 -> "Hoje"
+                                1 -> "Amanhã"
+                                else -> today.plusDays(offset.toLong()).format(dayFmt)
+                                    .replaceFirstChar { it.titlecase(ptBr) }
+                            }
+                            CategoryPill(
+                                label = label,
+                                selected = activeScrollDayOffset == offset,
+                                onClick = {
+                                    if (offset == 0) {
+                                        viewModel.jumpToNow()
+                                        scrollToNowNonce++
+                                    } else if (timelineScroll != null) {
+                                        val targetStartMs = today.plusDays(offset.toLong())
+                                            .atStartOfDay(zone).toInstant().toEpochMilli()
+                                        val frac = ((targetStartMs - state.windowStartEpochMs).toFloat() / windowDurationMs)
+                                            .coerceIn(0f, 1f)
+                                        scope.launch {
+                                            timelineScroll.animateScrollTo((mobileTrackPx * frac).toInt())
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    TvSecondaryButton(
+                        label = "Agora",
+                        icon = Icons.Rounded.Schedule,
+                        onClick = {
+                            viewModel.jumpToNow()
+                            scrollToNowNonce++
+                        }
+                    )
+                    TvSecondaryButton(
+                        label = if (state.upcomingReminders.isEmpty()) "" else "${state.upcomingReminders.size}",
+                        icon = Icons.Rounded.NotificationsActive,
+                        onClick = { showRemindersDialog = true }
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))
 
-            // Time ruler for the active 4-hour window (8 half-hour slots)
+            // Time ruler
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -208,33 +343,66 @@ fun EpgGridScreen(
                 Box(
                     contentAlignment = Alignment.CenterStart,
                     modifier = Modifier
-                        .width(CHANNEL_COL_WIDTH)
+                        .width(channelColWidth)
                         .fillMaxHeight()
                         .padding(horizontal = 12.dp)
                 ) {
                     Text("Canais", style = MaterialTheme.typography.labelLarge, color = SintoniaColors.TextSecondary)
                 }
-                val slotStepMinutes = if (showSidebar) 30 else 60
-                val slotCount = (EpgWindowHelper.WINDOW_HOURS * 60) / slotStepMinutes
-                Row(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    for (slot in 0 until slotCount) {
-                        val totalMins = state.windowStartHour * 60 + slot * slotStepMinutes
-                        val h = (totalMins / 60) % 24
-                        val m = totalMins % 60
-                        Box(
-                            contentAlignment = Alignment.CenterStart,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .padding(start = 6.dp)
-                        ) {
-                            Text(
-                                text = String.format(Locale.US, "%02d:%02d", h, m),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = SintoniaColors.TextSecondary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                if (timelineScroll != null) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clipToBounds()
+                            .horizontalScroll(timelineScroll)
+                    ) {
+                        for (slot in 0 until slotCount) {
+                            val slotMs = state.windowStartEpochMs + slot * slotStepMinutes * 60_000L
+                            val zdt = Instant.ofEpochMilli(slotMs).atZone(zone)
+                            val label = if (zdt.hour == 0 && zdt.minute == 0) {
+                                "00:00 • ${zdt.format(shortDateFmt)}"
+                            } else {
+                                String.format(Locale.US, "%02d:%02d", zdt.hour, zdt.minute)
+                            }
+                            Box(
+                                contentAlignment = Alignment.CenterStart,
+                                modifier = Modifier
+                                    .width(MOBILE_SLOT_WIDTH)
+                                    .fillMaxHeight()
+                                    .padding(start = 8.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (zdt.hour == 0 && zdt.minute == 0) Color.White else SintoniaColors.TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Row(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        for (slot in 0 until slotCount) {
+                            val totalMins = state.windowStartHour * 60 + slot * slotStepMinutes
+                            val h = (totalMins / 60) % 24
+                            val m = totalMins % 60
+                            Box(
+                                contentAlignment = Alignment.CenterStart,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .padding(start = 6.dp)
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "%02d:%02d", h, m),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SintoniaColors.TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -251,12 +419,40 @@ fun EpgGridScreen(
                 }
             } else {
                 val showNowLine = nowMs in state.windowStartEpochMs..state.windowEndEpochMs
-                val windowDurationMs = (state.windowEndEpochMs - state.windowStartEpochMs).coerceAtLeast(1L)
                 val nowFrac = if (showNowLine) ((nowMs - state.windowStartEpochMs).toFloat() / windowDurationMs).coerceIn(0f, 1f) else 0f
+
+                // Compute visible epoch range with a 2-hour buffer so 96h timeline stays buttery 60fps
+                val visibleRange by remember(timelineScroll, state.windowStartEpochMs, state.windowEndEpochMs, windowDurationMs, mobileTrackPx) {
+                    derivedStateOf {
+                        if (timelineScroll == null) {
+                            state.windowStartEpochMs to state.windowEndEpochMs
+                        } else {
+                            val bufferMs = 2 * 3_600_000L
+                            val startFrac = (timelineScroll.value / mobileTrackPx).coerceIn(0f, 1f)
+                            val approxViewMs = 5 * 3_600_000L
+                            val vStart = (state.windowStartEpochMs + (windowDurationMs * startFrac).toLong() - bufferMs)
+                                .coerceAtLeast(state.windowStartEpochMs)
+                            val vEnd = (vStart + approxViewMs + bufferMs * 2)
+                                .coerceAtMost(state.windowEndEpochMs)
+                            vStart to vEnd
+                        }
+                    }
+                }
+
+                if (timelineScroll != null && showNowLine) {
+                    LaunchedEffect(scrollToNowNonce, state.isContinuousMode) {
+                        val targetPx = (mobileTrackPx * nowFrac - with(density) { 80.dp.toPx() }).toInt().coerceAtLeast(0)
+                        timelineScroll.animateScrollTo(targetPx)
+                    }
+                }
 
                 // Single outer BoxWithConstraints avoids SubcomposeLayout per row in LazyColumn!
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val trackWidth = (maxWidth - CHANNEL_COL_WIDTH).coerceAtLeast(160.dp)
+                    val trackWidth = if (timelineScroll != null) {
+                        mobileTrackWidth
+                    } else {
+                        (maxWidth - channelColWidth).coerceAtLeast(160.dp)
+                    }
                     LazyColumn(
                         contentPadding = PaddingValues(bottom = 24.dp),
                         modifier = Modifier.fillMaxSize()
@@ -266,9 +462,15 @@ fun EpgGridScreen(
                             EpgWindowChannelRow(
                                 channel = channel,
                                 programs = programs,
+                                remindedKeys = remindedKeys,
+                                channelColWidth = channelColWidth,
+                                rowHeight = rowHeight,
                                 trackWidth = trackWidth,
+                                timelineScroll = timelineScroll,
                                 windowStartMs = state.windowStartEpochMs,
                                 windowEndMs = state.windowEndEpochMs,
+                                renderStartMs = visibleRange.first,
+                                renderEndMs = visibleRange.second,
                                 nowMs = nowMs,
                                 showNowLine = showNowLine,
                                 nowFraction = nowFrac,
@@ -285,9 +487,11 @@ fun EpgGridScreen(
     }
 
     state.selectedProgram?.let { selected ->
+        val isReminded = (selected.channel.streamId to selected.program.startEpochMs) in remindedKeys
         EpgProgramDetailDialog(
             selected = selected,
             nowMs = nowMs,
+            hasReminder = isReminded,
             reminderFeedback = state.reminderFeedback,
             onWatchLive = {
                 viewModel.dismissProgram()
@@ -305,8 +509,27 @@ fun EpgGridScreen(
                     selected.program.title
                 )
             },
-            onRemind = { viewModel.scheduleReminder(selected.channel, selected.program) },
+            onRemind = {
+                if (!isReminded && !isTv && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !EpgReminderScheduler.canPostNotifications(context)
+                ) {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                viewModel.scheduleReminder(selected.channel, selected.program)
+            },
             onDismiss = viewModel::dismissProgram
+        )
+    }
+
+    if (showRemindersDialog) {
+        EpgRemindersListDialog(
+            reminders = state.upcomingReminders,
+            onWatchChannel = { channelId ->
+                showRemindersDialog = false
+                onPlayLive(channelId)
+            },
+            onCancelReminder = viewModel::cancelReminder,
+            onDismiss = { showRemindersDialog = false }
         )
     }
 }
@@ -374,9 +597,15 @@ private fun IsolatedFocusedProgramBanner(
 private fun EpgWindowChannelRow(
     channel: ChannelEntity,
     programs: List<ProgramEntity>,
+    remindedKeys: Set<Pair<Long, Long>>,
+    channelColWidth: Dp,
+    rowHeight: Dp,
     trackWidth: Dp,
+    timelineScroll: ScrollState?,
     windowStartMs: Long,
     windowEndMs: Long,
+    renderStartMs: Long,
+    renderEndMs: Long,
     nowMs: Long,
     showNowLine: Boolean,
     nowFraction: Float,
@@ -395,12 +624,12 @@ private fun EpgWindowChannelRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(ROW_HEIGHT)
+            .height(rowHeight)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .width(CHANNEL_COL_WIDTH)
+                .width(channelColWidth)
                 .fillMaxHeight()
                 .background(if (channelFocused) Color.White else SintoniaColors.Surface)
                 .focusable(interactionSource = channelInteraction)
@@ -438,12 +667,22 @@ private fun EpgWindowChannelRow(
             }
         }
 
-        // Fixed-width 4-hour timeline track (trackWidth computed once outside LazyColumn — zero SubcomposeLayout per row!)
+        // Timeline track: horizontally scrollable on mobile/tablet, fixed on TV sticks
         Box(
             modifier = Modifier
-                .width(trackWidth)
+                .weight(1f)
                 .fillMaxHeight()
+                .clipToBounds()
+                .then(
+                    if (timelineScroll != null) Modifier.horizontalScroll(timelineScroll)
+                    else Modifier
+                )
         ) {
+            Box(
+                modifier = Modifier
+                    .width(trackWidth)
+                    .fillMaxHeight()
+            ) {
             if (programs.isEmpty()) {
                 Box(
                     contentAlignment = Alignment.CenterStart,
@@ -459,6 +698,7 @@ private fun EpgWindowChannelRow(
                 }
             } else {
                 for (prog in programs) {
+                    if (prog.endEpochMs <= renderStartMs || prog.startEpochMs >= renderEndMs) continue
                     val clippedStart = prog.startEpochMs.coerceIn(windowStartMs, windowEndMs)
                     val clippedEnd = prog.endEpochMs.coerceIn(windowStartMs, windowEndMs)
                     if (clippedEnd <= clippedStart) continue
@@ -473,6 +713,7 @@ private fun EpgWindowChannelRow(
                         program = prog,
                         isLiveNow = isLiveNow,
                         hasCatchup = channel.hasCatchup && prog.startEpochMs < nowMs,
+                        hasReminder = (channel.streamId to prog.startEpochMs) in remindedKeys,
                         onFocused = { onProgramFocused(prog) },
                         onClick = { onProgramClick(prog) },
                         modifier = Modifier
@@ -493,6 +734,7 @@ private fun EpgWindowChannelRow(
                         .background(SintoniaColors.LiveRed)
                 )
             }
+            }
         }
     }
 }
@@ -502,6 +744,7 @@ private fun EpgProgramCell(
     program: ProgramEntity,
     isLiveNow: Boolean,
     hasCatchup: Boolean,
+    hasReminder: Boolean,
     onFocused: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -535,7 +778,7 @@ private fun EpgProgramCell(
             text = program.title,
             style = MaterialTheme.typography.labelLarge,
             color = if (focused) Color.Black else Color.White,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -553,6 +796,14 @@ private fun EpgProgramCell(
                     modifier = Modifier.size(11.dp)
                 )
             }
+            if (hasReminder) {
+                Icon(
+                    imageVector = Icons.Rounded.NotificationsActive,
+                    contentDescription = "Lembrete ativo",
+                    tint = if (focused) Color.Black else Color.White,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
         }
     }
 }
@@ -561,6 +812,7 @@ private fun EpgProgramCell(
 private fun EpgProgramDetailDialog(
     selected: SelectedEpgProgram,
     nowMs: Long,
+    hasReminder: Boolean,
     reminderFeedback: String?,
     onWatchLive: () -> Unit,
     onWatchCatchup: () -> Unit,
@@ -616,15 +868,103 @@ private fun EpgProgramDetailDialog(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    if (isFuture) {
+                    if (isFuture || hasReminder) {
                         TvSecondaryButton(
-                            label = "Lembrar (2 min antes)",
+                            label = if (hasReminder) "Cancelar lembrete" else "Lembrar (2 min antes)",
                             icon = Icons.Rounded.NotificationsActive,
+                            iconTint = if (hasReminder) SintoniaColors.LiveRed else SintoniaColors.Success,
                             onClick = onRemind,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpgRemindersListDialog(
+    reminders: List<EpgReminderEntity>,
+    onWatchChannel: (Long) -> Unit,
+    onCancelReminder: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = SintoniaColors.SurfaceGlass,
+            border = BorderStroke(1.dp, SintoniaColors.Border)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp)
+            ) {
+                Text(
+                    text = "Lembretes agendados",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White
+                )
+                if (reminders.isEmpty()) {
+                    Text(
+                        text = "Nenhum lembrete futuro agendado.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SintoniaColors.TextSecondary
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(reminders, key = { it.id }) { reminder ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SintoniaColors.SurfaceElevated,
+                                border = BorderStroke(1.dp, SintoniaColors.Border)
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = reminder.programTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${reminder.channelName} • ${Formatters.formatTime(reminder.startEpochMs)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = SintoniaColors.TextSecondary
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TvSecondaryButton(
+                                            label = "Assistir",
+                                            icon = Icons.Rounded.PlayArrow,
+                                            onClick = { onWatchChannel(reminder.channelStreamId) }
+                                        )
+                                        TvSecondaryButton(
+                                            label = "Cancelar",
+                                            icon = Icons.Rounded.Delete,
+                                            iconTint = SintoniaColors.LiveRed,
+                                            onClick = { onCancelReminder(reminder.id) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                TvSecondaryButton(
+                    label = "Fechar",
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

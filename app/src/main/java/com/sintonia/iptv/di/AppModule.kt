@@ -8,10 +8,12 @@ import com.sintonia.iptv.data.local.CatalogDao
 import com.sintonia.iptv.data.local.CurationDao
 import com.sintonia.iptv.data.local.DefaultIds
 import com.sintonia.iptv.data.local.EpgDao
+import com.sintonia.iptv.data.local.EpgReminderDao
 import com.sintonia.iptv.data.local.LanPeerDao
 import com.sintonia.iptv.data.local.LibraryDao
 import com.sintonia.iptv.data.local.MIGRATION_1_2
 import com.sintonia.iptv.data.local.MIGRATION_2_3
+import com.sintonia.iptv.data.local.MIGRATION_3_4
 import com.sintonia.iptv.data.local.ProfileDao
 import com.sintonia.iptv.data.local.ProviderDao
 import com.sintonia.iptv.data.local.SearchDao
@@ -87,7 +89,7 @@ object AppModule {
     fun provideDatabase(@ApplicationContext context: Context): SintoniaDatabase =
         Room.databaseBuilder(context, SintoniaDatabase::class.java, "sintonia.db")
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .addCallback(object : RoomDatabase.Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)
@@ -138,6 +140,9 @@ object AppModule {
 
     @Provides
     fun provideSearchDao(db: SintoniaDatabase): SearchDao = db.searchDao()
+
+    @Provides
+    fun provideEpgReminderDao(db: SintoniaDatabase): EpgReminderDao = db.epgReminderDao()
 }
 
 @Module

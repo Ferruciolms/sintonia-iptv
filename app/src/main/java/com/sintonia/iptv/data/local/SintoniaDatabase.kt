@@ -25,9 +25,10 @@ import androidx.room.RoomDatabase
         SearchHistoryEntity::class,
         LanPairedPeerEntity::class,
         SyncStateEntity::class,
-        SearchIndexFtsEntity::class
+        SearchIndexFtsEntity::class,
+        EpgReminderEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class SintoniaDatabase : RoomDatabase() {
@@ -40,4 +41,5 @@ abstract class SintoniaDatabase : RoomDatabase() {
     abstract fun epgDao(): EpgDao
     abstract fun userStateDao(): UserStateDao
     abstract fun searchDao(): SearchDao
+    abstract fun epgReminderDao(): EpgReminderDao
 }

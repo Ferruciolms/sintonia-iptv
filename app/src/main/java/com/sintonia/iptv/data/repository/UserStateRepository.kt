@@ -74,6 +74,34 @@ class UserStateRepository @Inject constructor(
         )
     }
 
+    suspend fun removeHistoryItem(
+        providerId: Long,
+        contentType: String,
+        contentId: Long,
+        profileId: Long = DefaultIds.DEFAULT_PROFILE_ID
+    ) {
+        userStateDao.softDeleteHistoryItem(
+            providerId = providerId,
+            profileId = profileId,
+            contentType = contentType,
+            contentId = contentId,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    suspend fun removeSeriesFromHistory(
+        providerId: Long,
+        seriesId: Long,
+        profileId: Long = DefaultIds.DEFAULT_PROFILE_ID
+    ) {
+        userStateDao.softDeleteSeriesHistory(
+            providerId = providerId,
+            profileId = profileId,
+            seriesId = seriesId,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
     suspend fun getHistoryItem(
         providerId: Long,
         contentType: String,

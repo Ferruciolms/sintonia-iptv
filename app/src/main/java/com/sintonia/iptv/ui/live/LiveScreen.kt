@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
@@ -297,6 +298,7 @@ fun LiveScreen(
                         favoriteIds = state.favoriteIds,
                         isLocked = viewModel::isChannelLocked,
                         showInlineActions = true,
+                        isHistoryCategory = state.selectedCategoryId == LiveSpecialCategory.HISTORY,
                         listState = listState,
                         onPlayChannel = { ch ->
                             requestProtected(viewModel.isChannelLocked(ch)) { onPlayChannel(ch.streamId) }
@@ -304,6 +306,7 @@ fun LiveScreen(
                         onFocusGroup = { grp -> viewModel.onFocusChannel(grp, allowAutoPreview = false) },
                         onToggleFavorite = viewModel::toggleFavorite,
                         onMapEpg = viewModel::openManualEpgMapper,
+                        onRemoveFromHistory = viewModel::removeFromHistory,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -352,8 +355,10 @@ fun LiveScreen(
                         requestProtected(viewModel.isChannelLocked(ch)) { onPlayChannel(ch.streamId) }
                     },
                     onFocusGroup = { grp -> viewModel.onFocusChannel(grp, allowAutoPreview = false) },
+                    isHistoryCategory = state.selectedCategoryId == LiveSpecialCategory.HISTORY,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onMapEpg = viewModel::openManualEpgMapper,
+                    onRemoveFromHistory = viewModel::removeFromHistory,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp)
@@ -591,11 +596,13 @@ private fun GroupedChannelList(
     favoriteIds: Set<Long>,
     isLocked: (ChannelEntity) -> Boolean,
     showInlineActions: Boolean,
+    isHistoryCategory: Boolean = false,
     listState: androidx.compose.foundation.lazy.LazyListState,
     onPlayChannel: (ChannelEntity) -> Unit,
     onFocusGroup: (GroupedChannel) -> Unit,
     onToggleFavorite: (Long) -> Unit,
     onMapEpg: (ChannelEntity) -> Unit,
+    onRemoveFromHistory: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -721,13 +728,24 @@ private fun GroupedChannelList(
                         }
                     }
                     if (showInlineActions) {
-                        IconButton(onClick = { onMapEpg(ch) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.CalendarMonth,
-                                contentDescription = "Vincular EPG",
-                                tint = SintoniaColors.TextMuted,
-                                modifier = Modifier.size(20.dp)
-                            )
+                        if (isHistoryCategory && onRemoveFromHistory != null) {
+                            IconButton(onClick = { onRemoveFromHistory(ch.streamId) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remover do histórico",
+                                    tint = SintoniaColors.TextMuted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        } else {
+                            IconButton(onClick = { onMapEpg(ch) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = "Vincular EPG",
+                                    tint = SintoniaColors.TextMuted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                         IconButton(onClick = { onToggleFavorite(ch.streamId) }) {
                             Icon(

@@ -385,3 +385,22 @@ data class SearchIndexFtsEntity(
     val director: String = "",
     val genre: String = ""
 )
+
+@Entity(
+    tableName = "epg_reminders",
+    indices = [
+        Index(value = ["providerId", "channelStreamId", "startEpochMs"], unique = true),
+        Index(value = ["triggerAtEpochMs"])
+    ]
+)
+data class EpgReminderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val providerId: Long,
+    val channelStreamId: Long,
+    val channelName: String,
+    val programTitle: String,
+    val startEpochMs: Long,
+    val triggerAtEpochMs: Long,
+    val isTriggered: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)

@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.sintonia.iptv.data.local.CatalogDao
 import com.sintonia.iptv.data.local.CurationDao
 import com.sintonia.iptv.data.local.EpgDao
+import com.sintonia.iptv.data.local.EpgReminderDao
 import com.sintonia.iptv.data.local.LibraryDao
 import com.sintonia.iptv.data.local.ProviderDao
 import com.sintonia.iptv.data.local.ProviderEntity
@@ -37,6 +38,7 @@ class ProviderRepository @Inject constructor(
     private val curationDao: CurationDao,
     private val libraryDao: LibraryDao,
     private val epgDao: EpgDao,
+    private val epgReminderDao: EpgReminderDao,
     private val userStateDao: UserStateDao,
     private val searchDao: SearchDao,
     private val xtreamApi: XtreamApi,
@@ -147,6 +149,7 @@ class ProviderRepository @Inject constructor(
             libraryDao.deleteWatchlistForProvider(providerId)
             libraryDao.deleteCollectionItemsForProvider(providerId)
             epgDao.deleteAllForProvider(providerId)
+            epgReminderDao.deleteForProvider(providerId)
             userStateDao.deleteFavoritesForProvider(providerId)
             userStateDao.deleteHistoryForProvider(providerId)
             userStateDao.deleteSyncState(providerId)

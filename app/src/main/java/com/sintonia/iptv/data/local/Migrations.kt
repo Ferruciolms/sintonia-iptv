@@ -282,3 +282,29 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_programs_providerId_startEpochMs_endEpochMs` ON `programs` (`providerId`, `startEpochMs`, `endEpochMs`)")
     }
 }
+
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `epg_reminders` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `providerId` INTEGER NOT NULL,
+                `channelStreamId` INTEGER NOT NULL,
+                `channelName` TEXT NOT NULL,
+                `programTitle` TEXT NOT NULL,
+                `startEpochMs` INTEGER NOT NULL,
+                `triggerAtEpochMs` INTEGER NOT NULL,
+                `isTriggered` INTEGER NOT NULL,
+                `createdAt` INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_epg_reminders_providerId_channelStreamId_startEpochMs` ON `epg_reminders` (`providerId`, `channelStreamId`, `startEpochMs`)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_epg_reminders_triggerAtEpochMs` ON `epg_reminders` (`triggerAtEpochMs`)"
+        )
+    }
+}

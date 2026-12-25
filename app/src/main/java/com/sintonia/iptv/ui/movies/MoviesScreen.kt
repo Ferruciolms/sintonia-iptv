@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +35,9 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
@@ -202,6 +205,14 @@ class MoviesViewModel @Inject constructor(
         if (_uiState.value.selectedCategoryId == categoryId) return
         _uiState.update { it.copy(selectedCategoryId = categoryId) }
         reloadFirstPage(showSpinnerIfEmpty = false)
+    }
+
+    fun removeFromHistory(movieId: Long) {
+        viewModelScope.launch {
+            val provider = providerRepository.getActiveProvider() ?: return@launch
+            val profileId = preferences.settings.first().activeProfileId
+            userStateRepository.removeHistoryItem(provider.id, ContentType.MOVIE, movieId, profileId)
+        }
     }
 
     fun selectSort(order: VodSortOrder) {
@@ -429,15 +440,38 @@ fun MoviesScreen(
                         val badge = remember(movie.qualityTag, movie.audioTag) {
                             listOf(movie.qualityTag, movie.audioTag).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { null }
                         }
-                        PosterCard(
-                            title = movie.displayTitle(),
-                            subtitle = sub,
-                            badge = badge,
-                            posterUrl = movie.posterUrl,
-                            rating = movie.rating,
-                            onClick = { onOpenMovie(movie.streamId) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            PosterCard(
+                                title = movie.displayTitle(),
+                                subtitle = sub,
+                                badge = badge,
+                                posterUrl = movie.posterUrl,
+                                rating = movie.rating,
+                                onClick = { onOpenMovie(movie.streamId) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (state.selectedCategoryId == MovieSpecialCategory.HISTORY) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xCC0E1118),
+                                    border = BorderStroke(1.dp, SintoniaColors.Border),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(30.dp)
+                                        .clickable { viewModel.removeFromHistory(movie.streamId) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Remover do histórico",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
