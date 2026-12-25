@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -806,41 +807,57 @@ private fun EpgReminderBannerHost(
         onDismiss(current)
     }
 
+    val isTv = LocalIsTv.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 24.dp, end = 24.dp, start = 24.dp),
-        contentAlignment = Alignment.TopEnd
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = if (isTv) Alignment.TopEnd else Alignment.TopCenter
     ) {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = Color(0xF50E1118),
-            border = BorderStroke(1.5.dp, SintoniaColors.Success),
-            modifier = Modifier.width(340.dp)
+            color = Color(0xF5121216),
+            border = BorderStroke(1.dp, SintoniaColors.Border),
+            shadowElevation = 12.dp,
+            modifier = if (isTv) Modifier.width(340.dp) else Modifier.fillMaxWidth()
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(16.dp)
             ) {
-                Text(
-                    text = "Começa em breve",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = SintoniaColors.Success
-                )
-                Text(
-                    text = current.programTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = current.channelName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SintoniaColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Começa em breve",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = SintoniaColors.TextSecondary
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = current.programTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = current.channelName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SintoniaColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     com.sintonia.iptv.ui.components.TvPrimaryButton(
                         label = "Assistir",
