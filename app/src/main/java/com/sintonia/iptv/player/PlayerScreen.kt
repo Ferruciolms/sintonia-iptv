@@ -328,6 +328,13 @@ fun PlayerScreen(
         exoPlayer?.playbackParameters = PlaybackParameters(state.playbackSpeed)
     }
 
+    LaunchedEffect(exoPlayer, state.aspectMode) {
+        exoPlayer?.videoScalingMode = when (state.aspectMode) {
+            AspectMode.ZOOM -> androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+            AspectMode.FIT, AspectMode.FILL -> androidx.media3.common.C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+        }
+    }
+
     // Record live channel visit promptly after 2s of stable playback so Watch History is always up to date
     LaunchedEffect(isPlaying, state.currentChannel?.streamId) {
         if (isPlaying && state.currentChannel != null) {
@@ -645,7 +652,11 @@ fun PlayerScreen(
                 },
                 update = { view ->
                     if (view.player != exoPlayer) view.player = exoPlayer
-                    if (view.resizeMode != resizeMode) view.resizeMode = resizeMode
+                    if (view.resizeMode != resizeMode) {
+                        view.resizeMode = resizeMode
+                        view.requestLayout()
+                        view.invalidate()
+                    }
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -1190,7 +1201,15 @@ fun PlayerScreen(
                             PlayerChipButton(
                                 icon = Icons.Rounded.AspectRatio,
                                 label = state.aspectMode.label,
-                                onClick = { viewModel.cycleAspectMode() },
+                                onClick = {
+                                    val next = AspectMode.entries[(state.aspectMode.ordinal + 1) % AspectMode.entries.size]
+                                    viewModel.cycleAspectMode()
+                                    gestureHud = GestureHudState(
+                                        kind = GestureHudKind.SEEK,
+                                        label = "Tela: ${next.label}",
+                                        nonce = System.nanoTime()
+                                    )
+                                },
                                 modifier = chipUpFocusMod
                             )
                         }
