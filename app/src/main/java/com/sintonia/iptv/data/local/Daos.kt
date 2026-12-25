@@ -786,6 +786,38 @@ interface UserStateDao {
         updatedAt: Long = System.currentTimeMillis()
     )
 
+    @Query(
+        """
+        UPDATE watch_history
+        SET isDeleted = 1, updatedAt = :updatedAt
+        WHERE providerId = :providerId AND profileId = :profileId
+          AND contentType = :contentType AND contentId = :contentId AND isDeleted = 0
+        """
+    )
+    suspend fun softDeleteHistoryItem(
+        providerId: Long,
+        profileId: Long,
+        contentType: String,
+        contentId: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
+    @Query(
+        """
+        UPDATE watch_history
+        SET isDeleted = 1, updatedAt = :updatedAt
+        WHERE providerId = :providerId AND profileId = :profileId
+          AND (parentSeriesId = :seriesId OR (contentType = 'SERIES' AND contentId = :seriesId))
+          AND isDeleted = 0
+        """
+    )
+    suspend fun softDeleteSeriesHistory(
+        providerId: Long,
+        profileId: Long,
+        seriesId: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
     // --- Sync State ---
     @Query("SELECT * FROM sync_state WHERE providerId = :providerId")
     fun observeSyncState(providerId: Long): Flow<SyncStateEntity?>

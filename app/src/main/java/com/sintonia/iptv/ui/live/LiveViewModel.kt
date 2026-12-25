@@ -275,6 +275,14 @@ class LiveViewModel @Inject constructor(
         }
     }
 
+    fun removeFromHistory(channelId: Long) {
+        viewModelScope.launch {
+            val provider = providerRepository.getActiveProvider() ?: return@launch
+            val profileId = preferences.settings.first().activeProfileId
+            userStateRepository.removeHistoryItem(provider.id, ContentType.LIVE, channelId, profileId)
+        }
+    }
+
     fun openManualEpgMapper(channel: ChannelEntity) {
         viewModelScope.launch {
             val provider = providerRepository.getActiveProvider() ?: return@launch
