@@ -63,6 +63,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -674,8 +679,8 @@ fun SeriesDetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val isTv = LocalIsTv.current
-    var historyOptionsSeries by remember { mutableStateOf<SeriesEntity?>(null) }
     var showCollectionsDialog by remember { mutableStateOf(false) }
+    var episodeOptionsTarget by remember { mutableStateOf<Pair<EpisodeEntity, Boolean>?>(null) }
     val playFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(seriesId) { viewModel.load(seriesId) }
@@ -866,11 +871,40 @@ fun SeriesDetailScreen(
                     if (ep.posterUrl.isNotBlank()) SintoniaImages.landscape(context, ep.posterUrl) else null
                 }
 
+                var epLongPressConsumed by remember(ep.episodeId) { mutableStateOf(false) }
                 FocusableCard(
                     onClick = { onPlayEpisode(ep.episodeId, series.seriesId) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp, vertical = 5.dp)
+                        .then(
+                            if (isTv) {
+                                Modifier.onPreviewKeyEvent { keyEvent ->
+                                    val key = keyEvent.key
+                                    val isConfirmKey = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
+                                    when {
+                                        isConfirmKey && keyEvent.type == KeyEventType.KeyDown -> {
+                                            val native = keyEvent.nativeKeyEvent
+                                            if (native.repeatCount == 0) {
+                                                epLongPressConsumed = false
+                                                false
+                                            } else if (!epLongPressConsumed && (native.isLongPress || native.repeatCount >= 1)) {
+                                                epLongPressConsumed = true
+                                                episodeOptionsTarget = ep to completed
+                                                true
+                                            } else {
+                                                epLongPressConsumed
+                                            }
+                                        }
+                                        isConfirmKey && keyEvent.type == KeyEventType.KeyUp && epLongPressConsumed -> {
+                                            epLongPressConsumed = false
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                }
+                            } else Modifier
+                        )
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -957,5 +991,85 @@ fun SeriesDetailScreen(
             onCreate = { name -> viewModel.createCollectionAndAdd(name, series.seriesId) },
             onDismiss = { showCollectionsDialog = false }
         )
+    }
+
+    episodeOptionsTarget?.let { (targetEp, isCompleted) ->
+        EpisodeWatchedDialog(
+            title = "E${targetEp.episodeNumber} • ${targetEp.title}",
+            isCompleted = isCompleted,
+            onToggleWatched = { viewModel.toggleEpisodeWatched(targetEp) },
+            onDismiss = { episodeOptionsTarget = null }
+        )
+    }
+}
+
+@Composable
+private fun EpisodeWatchedDialog(
+    title: String,
+    isCompleted: Boolean,
+    onToggleWatched: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isTv = LocalIsTv.current
+    val actionFocus = remember { FocusRequester() }
+    // Guard against trailing KeyDown repeats and KeyUp from the long-press OK that opened this dialog
+    var readyForConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (isTv) {
+            runCatching { actionFocus.requestFocus() }
+        }
+    }
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xF5121216),
+            border = BorderStroke(1.dp, SintoniaColors.Border),
+            modifier = Modifier.onPreviewKeyEvent { keyEvent ->
+                val key = keyEvent.key
+                val isConfirmKey = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
+                if (!isConfirmKey) return@onPreviewKeyEvent false
+                when (keyEvent.type) {
+                    KeyEventType.KeyDown -> {
+                        if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                            readyForConfirm = true
+                            false
+                        } else {
+                            !readyForConfirm
+                        }
+                    }
+                    KeyEventType.KeyUp -> !readyForConfirm
+                    else -> false
+                }
+            }
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                TvSecondaryButton(
+                    label = if (isCompleted) "Desmarcar como assistido" else "Marcar como assistido",
+                    icon = if (isCompleted) Icons.Rounded.CheckCircleOutline else Icons.Rounded.CheckCircle,
+                    iconTint = if (isCompleted) SintoniaColors.TextSecondary else SintoniaColors.Success,
+                    onClick = {
+                        onDismiss()
+                        onToggleWatched()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(actionFocus)
+                )
+            }
+        }
     }
 }

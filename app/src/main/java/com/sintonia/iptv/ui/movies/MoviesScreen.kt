@@ -626,7 +626,6 @@ fun MovieDetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val isTv = LocalIsTv.current
-    var historyOptionsMovie by remember { mutableStateOf<MovieEntity?>(null) }
     var showCollectionsDialog by remember { mutableStateOf(false) }
     val playFocusRequester = remember { FocusRequester() }
 
