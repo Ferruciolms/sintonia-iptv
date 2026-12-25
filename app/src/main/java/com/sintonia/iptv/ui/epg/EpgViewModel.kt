@@ -75,6 +75,7 @@ data class EpgUiState(
     val windowStartHour: Int = EpgWindowHelper.currentAlignedStartHour(),
     val windowStartEpochMs: Long = EpgWindowHelper.windowRangeEpochMs(0, EpgWindowHelper.currentAlignedStartHour()).first,
     val windowEndEpochMs: Long = EpgWindowHelper.windowRangeEpochMs(0, EpgWindowHelper.currentAlignedStartHour()).second,
+    val isContinuousMode: Boolean = false,
     val channels: List<ChannelEntity> = emptyList(),
     val programsByEpgId: Map<String, List<ProgramEntity>> = emptyMap(),
     val focusedProgram: SelectedEpgProgram? = null,
@@ -123,6 +124,23 @@ class EpgViewModel @Inject constructor(
         }
     }
 
+    fun enableContinuousTimeline() {
+        if (_uiState.value.isContinuousMode) return
+        val zone = ZoneId.systemDefault()
+        val start = LocalDate.now(zone).minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = LocalDate.now(zone).plusDays(3).atStartOfDay(zone).toInstant().toEpochMilli()
+        _uiState.update {
+            it.copy(
+                isContinuousMode = true,
+                dayOffset = 0,
+                windowStartHour = 0,
+                windowStartEpochMs = start,
+                windowEndEpochMs = end
+            )
+        }
+        reload(showSpinner = _uiState.value.channels.isEmpty())
+    }
+
     fun selectCategory(categoryId: String?) {
         _uiState.update { it.copy(selectedCategoryId = categoryId) }
         reload(showSpinner = false)
@@ -159,6 +177,20 @@ class EpgViewModel @Inject constructor(
     }
 
     fun jumpToNow() {
+        if (_uiState.value.isContinuousMode) {
+            val zone = ZoneId.systemDefault()
+            val start = LocalDate.now(zone).minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = LocalDate.now(zone).plusDays(3).atStartOfDay(zone).toInstant().toEpochMilli()
+            _uiState.update {
+                it.copy(
+                    dayOffset = 0,
+                    windowStartHour = 0,
+                    windowStartEpochMs = start,
+                    windowEndEpochMs = end
+                )
+            }
+            return
+        }
         val h = EpgWindowHelper.currentAlignedStartHour()
         val (ws, we) = EpgWindowHelper.windowRangeEpochMs(0, h)
         _uiState.update {
