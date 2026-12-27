@@ -232,12 +232,37 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun addExtraEpgSource(name: String, url: String) {
-        val pid = uiState.value.activeProviderId ?: return
+    fun addExtraEpgSource(
+        name: String,
+        url: String,
+        onResult: (message: String, isError: Boolean) -> Unit = { _, _ -> }
+    ) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank()) {
+            val msg = "Informe a URL XMLTV (.xml ou .xml.gz)."
+            toast.value = msg
+            onResult(msg, true)
+            return
+        }
+        val pid = uiState.value.activeProviderId
+        if (pid == null) {
+            val msg = "Nenhum provedor ativo encontrado."
+            toast.value = msg
+            onResult(msg, true)
+            return
+        }
         viewModelScope.launch {
-            runCatching { curationRepository.addExtraEpgSource(pid, name, url) }
-                .onSuccess { toast.value = "Fonte XMLTV adicionada. Atualize para importar." }
-                .onFailure { toast.value = it.message ?: "URL inválida." }
+            runCatching { curationRepository.addExtraEpgSource(pid, name, cleanUrl) }
+                .onSuccess {
+                    val msg = "Fonte XMLTV adicionada. Atualize para importar."
+                    toast.value = msg
+                    onResult(msg, false)
+                }
+                .onFailure {
+                    val msg = it.message ?: "URL inválida."
+                    toast.value = msg
+                    onResult(msg, true)
+                }
         }
     }
 
@@ -279,6 +304,7 @@ fun SettingsScreen(
     var uaInput by remember(state.settings.userAgent) { mutableStateOf(state.settings.userAgent) }
     var extraEpgName by remember { mutableStateOf("") }
     var extraEpgUrl by remember { mutableStateOf("") }
+    var extraEpgFeedback by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
 
     val hasPin = state.settings.parentalPinHash.isNotBlank()
@@ -551,20 +577,27 @@ fun SettingsScreen(
                             label = "Remover ${src.name}",
                             icon = Icons.Rounded.Delete,
                             iconTint = SintoniaColors.LiveRed,
-                            onClick = { viewModel.deleteExtraEpgSource(src.id) }
+                            onClick = { viewModel.deleteExtraEpgSource(src.id) },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
                 SintoniaTextField(
                     value = extraEpgName,
-                    onValueChange = { extraEpgName = it },
+                    onValueChange = {
+                        extraEpgName = it
+                        extraEpgFeedback = null
+                    },
                     label = { Text("Nome da fonte EPG (ex: Brasil XMLTV)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 SintoniaTextField(
                     value = extraEpgUrl,
-                    onValueChange = { extraEpgUrl = it },
+                    onValueChange = {
+                        extraEpgUrl = it
+                        extraEpgFeedback = null
+                    },
                     label = { Text("URL XMLTV (.xml ou .xml.gz)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -573,13 +606,23 @@ fun SettingsScreen(
                     label = "Adicionar fonte EPG",
                     icon = Icons.Rounded.Add,
                     onClick = {
-                        if (extraEpgUrl.isNotBlank()) {
-                            viewModel.addExtraEpgSource(extraEpgName, extraEpgUrl)
-                            extraEpgName = ""
-                            extraEpgUrl = ""
+                        viewModel.addExtraEpgSource(extraEpgName, extraEpgUrl) { msg, isError ->
+                            extraEpgFeedback = msg to isError
+                            if (!isError) {
+                                extraEpgName = ""
+                                extraEpgUrl = ""
+                            }
                         }
-                    }
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 )
+                extraEpgFeedback?.let { (message, isError) ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isError) SintoniaColors.LiveRed else SintoniaColors.Success
+                    )
+                }
 
                 HorizontalDivider(color = SintoniaColors.Border)
 
@@ -590,7 +633,11 @@ fun SettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                TvSecondaryButton(label = "Salvar User-Agent", onClick = { viewModel.setUserAgent(uaInput) })
+                TvSecondaryButton(
+                    label = "Salvar User-Agent",
+                    onClick = { viewModel.setUserAgent(uaInput) },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 

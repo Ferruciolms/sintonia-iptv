@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -1108,6 +1109,7 @@ fun PlayerScreen(
                         up = if (showVodSeekBar) seekBarFocus else playPauseFocus
                     }
                     LazyRow(
+                        contentPadding = PaddingValues(end = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
@@ -1195,7 +1197,7 @@ fun PlayerScreen(
                                     icon = Icons.Rounded.Speed,
                                     label = "${state.playbackSpeed}x",
                                     onClick = { showSpeedDialog = true },
-                                    modifier = chipUpFocusMod
+                                    modifier = chipUpFocusMod.widthIn(min = 96.dp)
                                 )
                             }
                         }
@@ -1212,7 +1214,7 @@ fun PlayerScreen(
                                         nonce = System.nanoTime()
                                     )
                                 },
-                                modifier = chipUpFocusMod
+                                modifier = chipUpFocusMod.widthIn(min = 148.dp)
                             )
                         }
                     }
@@ -1934,6 +1936,9 @@ private fun DrawerCompactTab(label: String, selected: Boolean, onClick: () -> Un
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) Color.Black else SintoniaColors.TextSecondary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
@@ -2111,11 +2116,19 @@ private fun PlayerChipButton(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, color = fg)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
