@@ -59,7 +59,11 @@ class SyncWorker @AssistedInject constructor(
             }
         }
 
-        return if (anyFailure && runAttemptCount < 3) Result.retry() else Result.success()
+        return when {
+            !anyFailure -> Result.success()
+            runAttemptCount < 3 -> Result.retry()
+            else -> Result.failure()
+        }
     }
 
     private fun createForegroundInfo(stage: String, percent: Int): ForegroundInfo {

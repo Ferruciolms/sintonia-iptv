@@ -7,8 +7,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.firstOrNull
-import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -19,50 +20,42 @@ import javax.inject.Singleton
  */
 @Singleton
 class CatalogSyncCoordinator @Inject constructor() {
-    private val activeCatalogSyncs = AtomicInteger(0)
-    private val activeEpgSyncs = AtomicInteger(0)
+    // Serializes writes for a provider without holding a SQLite transaction over the network.
+    private val providerLocks = Array(16) { Mutex() }
+    suspend fun <T> withProviderLock(id: Long, block: suspend () -> T): T =
+        providerLocks[(id and 15L).toInt()].withLock { block() }
 
-    private val _isCatalogSyncing = MutableStateFlow(false)
-    val isCatalogSyncing: StateFlow<Boolean> = _isCatalogSyncing.asStateFlow()
+    private class Phase {
+        private var count = 0
+        val active = MutableStateFlow(false)
+        val version = MutableStateFlow(0L)
 
-    private val _isEpgSyncing = MutableStateFlow(false)
-    val isEpgSyncing: StateFlow<Boolean> = _isEpgSyncing.asStateFlow()
-
-    private val _catalogVersion = MutableStateFlow(0L)
-    val catalogVersion: StateFlow<Long> = _catalogVersion.asStateFlow()
-
-    private val _epgVersion = MutableStateFlow(0L)
-    val epgVersion: StateFlow<Long> = _epgVersion.asStateFlow()
-
-    suspend fun <T> runCatalogPhase(block: suspend () -> T): T {
-        if (activeCatalogSyncs.incrementAndGet() == 1) {
-            _isCatalogSyncing.value = true
-        }
-        try {
-            return block()
-        } finally {
-            if (activeCatalogSyncs.decrementAndGet() <= 0) {
-                activeCatalogSyncs.set(0)
-                _catalogVersion.value = _catalogVersion.value + 1L
-                _isCatalogSyncing.value = false
+        suspend fun <T> run(block: suspend () -> T): T {
+            synchronized(this) {
+                if (++count == 1) active.value = true
+            }
+            try {
+                return block()
+            } finally {
+                synchronized(this) {
+                    if (--count == 0) {
+                        version.value++
+                        active.value = false
+                    }
+                }
             }
         }
     }
 
-    suspend fun <T> runEpgPhase(block: suspend () -> T): T {
-        if (activeEpgSyncs.incrementAndGet() == 1) {
-            _isEpgSyncing.value = true
-        }
-        try {
-            return block()
-        } finally {
-            if (activeEpgSyncs.decrementAndGet() <= 0) {
-                activeEpgSyncs.set(0)
-                _epgVersion.value = _epgVersion.value + 1L
-                _isEpgSyncing.value = false
-            }
-        }
-    }
+    private val catalog = Phase()
+    private val epg = Phase()
+    val isCatalogSyncing = catalog.active.asStateFlow()
+    val isEpgSyncing = epg.active.asStateFlow()
+    val catalogVersion = catalog.version.asStateFlow()
+    val epgVersion = epg.version.asStateFlow()
+
+    suspend fun <T> runCatalogPhase(block: suspend () -> T): T = catalog.run(block)
+    suspend fun <T> runEpgPhase(block: suspend () -> T): T = epg.run(block)
 }
 
 /**
@@ -84,8 +77,7 @@ fun <T> Flow<T>.gateDuringSync(isSyncing: StateFlow<Boolean>): Flow<T> = channel
                 send(value)
             }
         } else if (!hasEmitted) {
-            val initial = firstOrNull()
-            if (initial != null) {
+            take(1).collect { initial ->
                 hasEmitted = true
                 send(initial)
             }
