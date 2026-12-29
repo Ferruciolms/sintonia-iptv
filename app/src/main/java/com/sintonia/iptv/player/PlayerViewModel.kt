@@ -22,6 +22,7 @@ import com.sintonia.iptv.domain.catalog.ChannelVariant
 import com.sintonia.iptv.domain.catalog.ChannelVariantGrouper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import com.sintonia.iptv.domain.security.ParentalLockManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,7 @@ object DrawerSpecialFilter {
 data class PlayerUiState(
     val stream: PlayableStream? = null,
     val isLoading: Boolean = true,
+    val requiresPin: Boolean = false,
     val errorMessage: String? = null,
     val reconnectMessage: String? = null,
     val retryNonce: Int = 0,
@@ -82,6 +84,7 @@ class PlayerViewModel @Inject constructor(
     private val userStateRepository: UserStateRepository,
     private val syncRepository: SyncRepository,
     private val preferences: AppPreferences,
+    private val parentalLockManager: ParentalLockManager,
     val playerFactory: PlayerFactory
 ) : ViewModel() {
 
@@ -90,6 +93,30 @@ class PlayerViewModel @Inject constructor(
 
     private var activeProvider: ProviderEntity? = null
     private var digitJob: Job? = null
+    private var loadJob: Job? = null
+    private var epgJob: Job? = null
+    private var pendingPlayback: (() -> Unit)? = null
+
+    suspend fun verifyPin(pin: String) = parentalLockManager.verifyAndUnlock(pin)
+
+    fun resumeProtectedPlayback() {
+        if (!parentalLockManager.isSessionUnlocked()) return
+        pendingPlayback?.invoke()
+    }
+
+    private suspend fun requiresPin(
+        providerId: Long,
+        profileId: Long,
+        type: String,
+        categoryId: String,
+        channelId: Long? = null
+    ): Boolean {
+        if (parentalLockManager.isSessionUnlocked() || !parentalLockManager.hasPinConfigured()) return false
+        val locked = categoryId in curationRepository.observeLockedCategoryIds(providerId, profileId, type).first() ||
+            (channelId != null && channelId in curationRepository.observeLockedChannelIds(providerId).first())
+        if (locked) _uiState.update { it.copy(isLoading = false, requiresPin = true, stream = null) }
+        return locked
+    }
     private var reconnectJob: Job? = null
     private var lastSavedAtMs: Long = System.currentTimeMillis()
     private var recordedSessionStart = false
@@ -125,13 +152,19 @@ class PlayerViewModel @Inject constructor(
             failedVariantIds.clear()
         }
 
-        viewModelScope.launch {
+        loadJob?.cancel()
+        epgJob?.cancel()
+        pendingPlayback = {
+            loadTarget(contentType, contentId, parentSeriesId, catchupStartMs, catchupDurationMin, catchupTitle, formatOverride)
+        }
+        loadJob = viewModelScope.launch {
             val settings = preferences.settings.first()
             val profileId = settings.activeProfileId
             val activeFormat = formatOverride ?: settings.liveStreamFormat
             _uiState.update {
                 it.copy(
                     isLoading = true,
+                    requiresPin = false,
                     errorMessage = null,
                     reconnectMessage = null,
                     bufferProfile = settings.bufferProfile,
@@ -223,6 +256,7 @@ class PlayerViewModel @Inject constructor(
                         return@launch
                     }
                     val channel = liveBundle.channel
+                    if (requiresPin(provider.id, profileId, ContentType.LIVE, channel.categoryId, channel.streamId)) return@launch
                     val channels = liveBundle.channels
                     val categories = liveBundle.categories
                     val favIds = liveBundle.favIds
@@ -257,6 +291,8 @@ class PlayerViewModel @Inject constructor(
                             recentChannelIds = recentIds,
                             currentPrograms = programsMap,
                             currentChannel = channel,
+                            nowProgram = null,
+                            nextProgram = null,
                             channelVariants = variants,
                             previousChannelId = previousId,
                             isFavorite = fav,
@@ -275,6 +311,7 @@ class PlayerViewModel @Inject constructor(
                         _uiState.update { it.copy(isLoading = false, errorMessage = "Filme não encontrado.") }
                         return@launch
                     }
+                    if (requiresPin(provider.id, profileId, ContentType.MOVIE, movie.categoryId)) return@launch
                     val history = userStateRepository.getHistoryItem(provider.id, ContentType.MOVIE, movie.streamId, profileId)
                     val resumeMs = computeResumeMs(history?.positionMs ?: 0L, history?.durationMs ?: 0L)
                     val stream = catalogRepository.buildMovieStream(provider, movie, resumeMs)
@@ -297,12 +334,13 @@ class PlayerViewModel @Inject constructor(
 
                 ContentType.EPISODE -> {
                     val episode = catalogRepository.getEpisode(provider.id, contentId)
-                    val seriesId = if (parentSeriesId != 0L) parentSeriesId else (episode?.seriesId ?: 0L)
+                    val seriesId = episode?.seriesId ?: parentSeriesId
                     val series = catalogRepository.observeSeriesById(provider.id, seriesId).first()
                     if (episode == null || series == null) {
                         _uiState.update { it.copy(isLoading = false, errorMessage = "Episódio não encontrado.") }
                         return@launch
                     }
+                    if (requiresPin(provider.id, profileId, ContentType.SERIES, series.categoryId)) return@launch
                     val allEpisodes = catalogRepository.getEpisodes(provider.id, seriesId)
                     val idx = allEpisodes.indexOfFirst { it.episodeId == episode.episodeId }
                     val nextEp = if (idx >= 0 && idx + 1 < allEpisodes.size) allEpisodes[idx + 1] else null
@@ -327,6 +365,23 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun buildAlternative(provider: ProviderEntity, channel: ChannelEntity): PlayableStream? {
+        val profileId = preferences.settings.first().activeProfileId
+        if (requiresPin(provider.id, profileId, ContentType.LIVE, channel.categoryId, channel.streamId)) {
+            pendingPlayback = { loadTarget(ContentType.LIVE, channel.streamId) }
+            return null
+        }
+        return catalogRepository.buildLiveStream(provider, channel)
+    }
+
+    fun onStreamUnavailable() {
+        reconnectJob?.cancel()
+        _uiState.update {
+            it.copy(isLoading = false, reconnectMessage = null,
+                errorMessage = "Não foi possível abrir o conteúdo. Verifique as credenciais e sincronize o provedor.")
         }
     }
 
@@ -374,6 +429,7 @@ class PlayerViewModel @Inject constructor(
                     val nextFormat = decision.nextFormat ?: "m3u8"
                     val ch = state.currentChannel ?: return@launch
                     val prov = provider ?: return@launch
+                    if (requiresPin(prov.id, settings.activeProfileId, ContentType.LIVE, ch.categoryId, ch.streamId)) return@launch
                     val label = if (nextFormat == "m3u8") "HLS (.m3u8)" else "MPEG-TS (.ts)"
                     _uiState.update {
                         it.copy(
@@ -407,7 +463,7 @@ class PlayerViewModel @Inject constructor(
                                 )
                             }
                             delay(500L)
-                            val altStream = catalogRepository.buildLiveStream(provider, nextVariant.channel)
+                            val altStream = buildAlternative(provider, nextVariant.channel) ?: return@launch
                             _uiState.update {
                                 it.copy(
                                     stream = altStream,
@@ -433,6 +489,7 @@ class PlayerViewModel @Inject constructor(
         reconnectJob?.cancel()
         reconnectAttempt = 0
         hasTriedFormatFallback = false
+        failedVariantIds.clear()
         _uiState.update {
             it.copy(
                 errorMessage = null,
@@ -443,8 +500,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     /**
-     * Called when playback reaches STATE_READY without rendering any video frame
-     * (silent black screen on unsupported 4K / HEVC Main10 streams).
+     * Called when playback fails to produce its first frame, even without format metadata.
      * Immediately switches live channels to a compatible non-4K/non-HEVC variant
      * or fails fast with a clear hardware message instead of retrying 3 times.
      */
@@ -459,7 +515,7 @@ class PlayerViewModel @Inject constructor(
         val state = _uiState.value
         val provider = activeProvider
         val curCh = state.currentChannel
-        if (curCh != null && state.channelVariants.size > 1 && provider != null) {
+        if (state.stream?.isLive == true && curCh != null && state.channelVariants.size > 1 && provider != null) {
             failedVariantIds += curCh.streamId
             val nextVariant = StreamResiliencePolicy.selectBestCompatibleVariant(
                 variants = state.channelVariants,
@@ -468,7 +524,7 @@ class PlayerViewModel @Inject constructor(
             )
             if (nextVariant != null) {
                 hasTriedFormatFallback = false
-                viewModelScope.launch {
+                reconnectJob = viewModelScope.launch {
                     val currentLabel = state.channelVariants
                         .firstOrNull { it.channel.streamId == curCh.streamId }
                         ?.qualityLabel
@@ -476,18 +532,22 @@ class PlayerViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             errorMessage = null,
-                            reconnectMessage = "$currentLabel não suportado. Alternando para ${nextVariant.qualityLabel}…"
+                            reconnectMessage = "Sem imagem em $currentLabel. Tentando ${nextVariant.qualityLabel}…"
                         )
                     }
                     delay(350L)
-                    val altStream = catalogRepository.buildLiveStream(provider, nextVariant.channel)
+                    val altStream = buildAlternative(provider, nextVariant.channel) ?: return@launch
+                    preferences.setLastChannelId(nextVariant.channel.streamId)
                     _uiState.update {
                         it.copy(
                             stream = altStream,
                             currentChannel = nextVariant.channel,
+                            isFavorite = nextVariant.channel.streamId in it.favoriteChannelIds,
+                            canTimeshift = provider.type == ProviderType.XTREAM && nextVariant.channel.hasCatchup,
                             retryNonce = it.retryNonce + 1
                         )
                     }
+                    loadChannelEpg(provider, nextVariant.channel)
                 }
                 return
             }
@@ -509,7 +569,6 @@ class PlayerViewModel @Inject constructor(
 
     fun stepBackTimeshift(rewindSeconds: Long = 30L) {
         val state = _uiState.value
-        val provider = activeProvider ?: return
         val channel = state.currentChannel ?: return
         if (!state.canTimeshift) return
 
@@ -558,7 +617,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun loadChannelEpg(provider: ProviderEntity, channel: ChannelEntity) {
-        viewModelScope.launch {
+        epgJob?.cancel()
+        epgJob = viewModelScope.launch {
             val offset = preferences.settings.first().epgOffsetHours
             var upcoming = epgRepository.getUpcomingForChannel(
                 providerId = provider.id,
@@ -572,7 +632,10 @@ class PlayerViewModel @Inject constructor(
             val now = System.currentTimeMillis()
             val current = upcoming.firstOrNull { it.startEpochMs <= now && it.endEpochMs > now }
             val next = upcoming.firstOrNull { it.startEpochMs > now }
-            _uiState.update { it.copy(nowProgram = current, nextProgram = next) }
+            _uiState.update {
+                if (it.currentChannel?.streamId == channel.streamId) it.copy(nowProgram = current, nextProgram = next)
+                else it
+            }
         }
     }
 
@@ -642,7 +705,7 @@ class PlayerViewModel @Inject constructor(
                 if (favType == ContentType.LIVE) {
                     cachedFavoriteIds = updatedFavs
                 }
-                st.copy(isFavorite = nowFav, favoriteChannelIds = updatedFavs)
+                st.copy(isFavorite = if (st.stream == stream) nowFav else st.isFavorite, favoriteChannelIds = updatedFavs)
             }
         }
     }

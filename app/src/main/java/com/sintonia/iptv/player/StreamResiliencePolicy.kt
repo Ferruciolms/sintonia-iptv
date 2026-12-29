@@ -22,6 +22,8 @@ data class TimeshiftRequest(
 )
 
 object StreamResiliencePolicy {
+    const val FIRST_FRAME_TIMEOUT_MS = 4_500L
+    const val LIVE_STARTUP_TIMEOUT_MS = 15_000L
     const val MAX_RETRIES = 3
     private val BACKOFF_MS = longArrayOf(1_500L, 3_000L, 6_000L)
 
@@ -125,7 +127,7 @@ object StreamResiliencePolicy {
             isHevc ->
                 "Este vídeo usa codec H.265 (HEVC) não suportado por este dispositivo. Escolha uma versão H.264 / FHD / HD."
             else ->
-                "Sem imagem de vídeo: codec ou resolução não suportado por este dispositivo. Tente outra qualidade."
+                "Sem imagem. Tente novamente ou escolha outra qualidade."
         }
     }
 }
