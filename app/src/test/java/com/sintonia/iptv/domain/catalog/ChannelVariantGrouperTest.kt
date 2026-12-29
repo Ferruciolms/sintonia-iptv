@@ -36,6 +36,8 @@ class ChannelVariantGrouperTest {
         assertEquals("Globo SP", globo.displayName)
         assertEquals(4L, globo.primary.streamId)
         assertEquals(4, globo.variants.size)
+        assertEquals(2L, globo.favoriteTarget(setOf(2L)))
+        assertEquals(4L, globo.favoriteTarget(emptySet()))
         assertEquals("4K H265", globo.variants[0].qualityLabel)
         assertEquals("FHD", globo.variants[1].qualityLabel)
         assertEquals("HD", globo.variants[2].qualityLabel)

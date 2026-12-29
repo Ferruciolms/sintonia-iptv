@@ -430,10 +430,10 @@ private fun IsolatedTvChannelDetailPane(
         isFavorite = group.variants.any { it.channel.streamId in favoriteIds },
         isLocked = isLocked(group.primary),
         isHistoryCategory = isHistoryCategory,
-        previewStream = if (allowAutoPreview) previewStream else null,
+        previewStream = previewStream?.takeIf { allowAutoPreview && it.contentId == group.primary.streamId },
         playerFactory = playerFactory,
         onPlay = { onPlay(group.primary) },
-        onToggleFavorite = { onToggleFavorite(group.primary.streamId) },
+        onToggleFavorite = { onToggleFavorite(group.favoriteTarget(favoriteIds)) },
         onMapEpg = { onMapEpg(group.primary) },
         onRemoveFromHistory = { onRemoveFromHistory(group.primary.streamId) },
         modifier = modifier
@@ -613,14 +613,14 @@ private fun GroupedChannelList(
     favoriteIds: Set<Long>,
     isLocked: (ChannelEntity) -> Boolean,
     showInlineActions: Boolean,
+    modifier: Modifier = Modifier,
     isHistoryCategory: Boolean = false,
     listState: androidx.compose.foundation.lazy.LazyListState,
     onPlayChannel: (ChannelEntity) -> Unit,
     onFocusGroup: (GroupedChannel) -> Unit,
     onToggleFavorite: (Long) -> Unit,
     onMapEpg: (ChannelEntity) -> Unit,
-    onRemoveFromHistory: ((Long) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onRemoveFromHistory: ((Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val nowMs = System.currentTimeMillis()
@@ -764,7 +764,7 @@ private fun GroupedChannelList(
                                 )
                             }
                         }
-                        IconButton(onClick = { onToggleFavorite(ch.streamId) }) {
+                        IconButton(onClick = { onToggleFavorite(group.favoriteTarget(favoriteIds)) }) {
                             Icon(
                                 imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = "Favorito",
