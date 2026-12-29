@@ -10,6 +10,9 @@ import com.sintonia.iptv.data.local.ProfileEntity
 import com.sintonia.iptv.data.local.SintoniaDatabase
 import com.sintonia.iptv.data.local.WatchHistoryEntity
 import com.sintonia.iptv.data.local.WatchlistEntity
+import com.sintonia.iptv.data.security.SecretCipher
+import com.sintonia.iptv.data.local.ProviderEntity
+import com.sintonia.iptv.data.local.ProviderType
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,8 +34,12 @@ data class LanMergeResult(
  */
 object LanSyncMergeEngine {
 
+    // A deletion wins a timestamp tie, regardless of which device receives the update.
+    private fun wins(remoteTime: Long, remoteDeleted: Boolean, localTime: Long, localDeleted: Boolean): Boolean =
+        remoteTime > localTime || (remoteTime == localTime && remoteDeleted && !localDeleted)
+
     fun mergeProfile(local: ProfileEntity?, remote: SyncProfileDto): ProfileEntity? {
-        if (local != null && local.updatedAt >= remote.updatedAt) return null
+        if (local != null && !wins(remote.updatedAt, remote.isDeleted, local.updatedAt, local.isDeleted)) return null
         return ProfileEntity(
             id = local?.id ?: 0L,
             uuid = remote.uuid,
@@ -51,7 +58,7 @@ object LanSyncMergeEngine {
         providerId: Long,
         profileId: Long
     ): FavoriteEntity? {
-        if (local != null && local.updatedAt >= remote.updatedAt) return null
+        if (local != null && !wins(remote.updatedAt, remote.isDeleted, local.updatedAt, local.isDeleted)) return null
         return FavoriteEntity(
             providerId = providerId,
             contentType = remote.contentType,
@@ -69,7 +76,7 @@ object LanSyncMergeEngine {
         providerId: Long,
         profileId: Long
     ): WatchlistEntity? {
-        if (local != null && local.updatedAt >= remote.updatedAt) return null
+        if (local != null && !wins(remote.updatedAt, remote.isDeleted, local.updatedAt, local.isDeleted)) return null
         return WatchlistEntity(
             providerId = providerId,
             profileId = profileId,
@@ -86,7 +93,7 @@ object LanSyncMergeEngine {
         remote: SyncCollectionDto,
         profileId: Long
     ): CollectionEntity? {
-        if (local != null && local.updatedAt >= remote.updatedAt) return null
+        if (local != null && !wins(remote.updatedAt, remote.isDeleted, local.updatedAt, local.isDeleted)) return null
         return CollectionEntity(
             uuid = remote.uuid,
             profileId = profileId,
@@ -102,7 +109,7 @@ object LanSyncMergeEngine {
         remote: SyncCollectionItemDto,
         providerId: Long
     ): CollectionItemEntity? {
-        if (local != null && local.updatedAt >= remote.updatedAt) return null
+        if (local != null && !wins(remote.updatedAt, remote.isDeleted, local.updatedAt, local.isDeleted)) return null
         return CollectionItemEntity(
             collectionUuid = remote.collectionUuid,
             providerId = providerId,
@@ -120,7 +127,8 @@ object LanSyncMergeEngine {
         providerId: Long,
         profileId: Long
     ): WatchHistoryEntity? {
-        if (local != null && local.lastWatchedAt >= remote.lastWatchedAt && local.updatedAt >= remote.updatedAt) {
+        val remoteTime = maxOf(remote.updatedAt, remote.lastWatchedAt)
+        if (local != null && !wins(remoteTime, remote.isDeleted, maxOf(local.updatedAt, local.lastWatchedAt), local.isDeleted)) {
             return null
         }
         return WatchHistoryEntity(
@@ -139,7 +147,7 @@ object LanSyncMergeEngine {
             totalWatchMs = maxOf(remote.totalWatchMs, local?.totalWatchMs ?: 0L),
             profileId = profileId,
             isCompleted = remote.isCompleted,
-            updatedAt = maxOf(remote.updatedAt, remote.lastWatchedAt),
+            updatedAt = remoteTime,
             isDeleted = remote.isDeleted
         )
     }
@@ -167,11 +175,20 @@ object LanSyncMergeEngine {
 
 @Singleton
 class LanSyncRepository @Inject constructor(
-    private val db: SintoniaDatabase
+    private val db: SintoniaDatabase,
+    private val cipher: SecretCipher
 ) {
+    // M3U addresses are encrypted with a device-specific key. Keep the pre-encryption LAN identity.
+    private fun fingerprint(provider: ProviderEntity): String {
+        if (provider.type != ProviderType.M3U) return ProviderFingerprint.compute(provider)
+        val url = cipher.decrypt(provider.m3uUrl)
+        check(url.isNotBlank()) { "Não foi possível ler a lista para sincronizar." }
+        return ProviderFingerprint.compute(provider.copy(serverUrl = url, m3uUrl = url))
+    }
+
     suspend fun exportPayload(deviceId: String, deviceName: String): LanSyncPayload {
         val providers = db.providerDao().getAll()
-        val fpByProviderId = providers.associate { it.id to ProviderFingerprint.compute(it) }
+        val fpByProviderId = providers.associate { it.id to fingerprint(it) }
         val profiles = db.profileDao().getAllProfilesIncludingDeleted()
         val uuidByProfileId = profiles.associate { it.id to it.uuid }
 
@@ -255,7 +272,7 @@ class LanSyncRepository @Inject constructor(
         var mHist = 0
         var mCats = 0
 
-        val providerIdByFp = db.providerDao().getAll().associateBy { ProviderFingerprint.compute(it) }
+        val providerIdByFp = db.providerDao().getAll().associateBy { fingerprint(it) }
             .mapValues { it.value.id }
 
         // 1. Merge profiles first so UUID -> local profileId map is complete

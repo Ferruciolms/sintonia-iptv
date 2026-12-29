@@ -140,6 +140,7 @@ class LanSyncManager @Inject constructor(
 
             val myId = preferences.getOrCreateDeviceId()
             val secret = cipher.decrypt(peer.sharedSecretEncrypted)
+            check(secret.isNotBlank()) { "Não foi possível ler a chave. Pareie o dispositivo novamente." }
             val outgoing = lanSyncRepository.exportPayload(myId, deviceDisplayName())
             val bodyBytes = json.encodeToString(outgoing).toByteArray(Charsets.UTF_8)
             val sig = LanHmacAuth.sign(bodyBytes, secret)
@@ -161,6 +162,7 @@ class LanSyncManager @Inject constructor(
                     error("Resposta rejeitada: assinatura HMAC inválida.")
                 }
                 val remotePayload = json.decodeFromString<LanSyncPayload>(respBytes.toString(Charsets.UTF_8))
+                check(remotePayload.deviceId == peer.deviceId) { "Dispositivo diferente do pareado." }
                 lanSyncRepository.applyRemotePayload(remotePayload)
             }
 
@@ -226,7 +228,7 @@ class LanSyncManager @Inject constructor(
                 _runtimeState.update { it.copy(statusMessage = "$peerName pareado com sucesso!") }
             },
             getPeerSecret = { peerId ->
-                lanPeerDao.getPeer(peerId)?.let { cipher.decrypt(it.sharedSecretEncrypted) }
+                lanPeerDao.getPeer(peerId)?.let { cipher.decrypt(it.sharedSecretEncrypted) }?.takeIf { it.isNotBlank() }
             },
             onExchangePayload = { incoming ->
                 val res = lanSyncRepository.applyRemotePayload(incoming)
