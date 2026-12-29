@@ -263,6 +263,19 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun missingChecksumStopsInstallation() = runTest {
+        server.enqueue(MockResponse().setBody("test"))
+        val info = com.sintonia.iptv.data.remote.update.AppUpdateInfo(
+            tagName = "v2", versionName = "2", title = "Test", releaseNotes = "",
+            apkName = "test.apk", apkDownloadUrl = server.url("/test.apk").toString(), apkSizeBytes = 4L
+        )
+        val manager = createManager()
+        manager.performDownload(info)
+        assertTrue(manager.state.value.phase is AppUpdatePhase.Error)
+        assertTrue(File(context.cacheDir, "updates").listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
     fun `rejects corrupted download when sha256 mismatches and removes temp file`() = runTest {
         val apkBytes = "CORRUPTED_APK_BYTES".toByteArray()
         val wrongHash = "0".repeat(64)
