@@ -27,6 +27,9 @@ class ParentalLockAndCurationTest {
     fun `detects likely adult category names`() {
         assertTrue(ParentalLockManager.isLikelyAdultCategory("Canais Adultos +18"))
         assertTrue(ParentalLockManager.isLikelyAdultCategory("XXX 24h"))
+        assertTrue(ParentalLockManager.isLikelyAdultCategory("Filmes +18"))
+        assertTrue(ParentalLockManager.isLikelyAdultCategory("18+"))
+        assertFalse(ParentalLockManager.isLikelyAdultCategory("Esporte 118+"))
         assertFalse(ParentalLockManager.isLikelyAdultCategory("Esportes ao vivo"))
         assertFalse(ParentalLockManager.isLikelyAdultCategory("Infantil"))
     }
