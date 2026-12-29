@@ -32,12 +32,18 @@ class ParentalLockManager @Inject constructor(
         val salt = generateSalt()
         val hash = hashPin(pin, salt)
         preferences.setParentalPin(hash, salt)
+        lockSession()
         return true
     }
 
     suspend fun clearPin() {
         preferences.clearParentalPin()
         lockSession()
+    }
+
+    suspend fun verifyCurrentPin(pin: String): Boolean {
+        val settings = preferences.settings.first()
+        return verifyHash(pin, settings.parentalPinSalt, settings.parentalPinHash)
     }
 
     suspend fun verifyAndUnlock(
@@ -58,7 +64,7 @@ class ParentalLockManager @Inject constructor(
         const val DEFAULT_UNLOCK_DURATION_MS = 30 * 60_000L
 
         private val ADULT_REGEX = Regex(
-            """\b(xxx|adulto?s?|18\+|\+18|erotic[oa]?s?|porn[oô]?|sexy|playboy|priv[eê]|venus|sex\s*zone)\b""",
+            """(?<![\p{L}\d])(xxx|adulto?s?|18\+|\+18|erotic[oa]?s?|porn[oô]?|sexy|playboy|priv[eê]|venus|sex\s*zone)(?![\p{L}\d])""",
             RegexOption.IGNORE_CASE
         )
 

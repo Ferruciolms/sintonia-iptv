@@ -7,6 +7,16 @@ import java.time.Instant
 class StreamUrlBuilderTest {
 
     @Test
+    fun distinguishesPlaylistTokensFromXtreamBaseUrls() {
+        val source = "https://example.org/list?token=abc/"
+        assertEquals(source, StreamUrlBuilder.sourceUrl(source))
+        assertEquals("http://example.org:8080", StreamUrlBuilder.sourceUrl("example.org:8080/", server = true))
+        for (invalid in listOf(source, "file:///private", "https://user:pw@example.org", "")) {
+            org.junit.Assert.assertTrue(runCatching { StreamUrlBuilder.sourceUrl(invalid, server = true) }.isFailure)
+        }
+    }
+
+    @Test
     fun buildsLiveMovieEpisodeAndXmltvUrls() {
         assertEquals(
             "http://iptv.local:8080/live/user/pass/42.ts",

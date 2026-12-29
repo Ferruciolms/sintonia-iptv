@@ -34,28 +34,7 @@ class UserStateRepository @Inject constructor(
         contentType: String,
         contentId: Long,
         profileId: Long = DefaultIds.DEFAULT_PROFILE_ID
-    ): Boolean {
-        val now = System.currentTimeMillis()
-        val current = userStateDao.getFavorites(providerId, profileId)
-            .any { it.contentType == contentType && it.contentId == contentId }
-        return if (current) {
-            userStateDao.removeFavorite(providerId, contentType, contentId, profileId, updatedAt = now)
-            false
-        } else {
-            userStateDao.addFavorite(
-                FavoriteEntity(
-                    providerId = providerId,
-                    contentType = contentType,
-                    contentId = contentId,
-                    addedAt = now,
-                    profileId = profileId,
-                    updatedAt = now,
-                    isDeleted = false
-                )
-            )
-            true
-        }
-    }
+    ): Boolean = userStateDao.toggleFavorite(providerId, profileId, contentType, contentId)
 
     fun observeHistory(
         providerId: Long,

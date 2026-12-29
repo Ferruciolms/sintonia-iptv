@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -88,8 +89,8 @@ class OnboardingViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = OnboardingUiState(isBusy = true, stageMessage = "Validando conta…", progressPercent = 5)
             val result = providerRepository.validateAndAddXtreamProvider(profileName, serverUrl, username, password)
-            result.onFailure { err ->
-                _uiState.value = OnboardingUiState(errorMessage = err.message ?: "Erro ao conectar ao servidor Xtream.")
+            result.onFailure {
+                _uiState.value = OnboardingUiState(errorMessage = "Não foi possível conectar. Verifique o servidor e as credenciais.")
                 return@launch
             }
             val info = result.getOrThrow()
@@ -109,8 +110,8 @@ class OnboardingViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = OnboardingUiState(isBusy = true, stageMessage = "Salvando lista M3U…", progressPercent = 8)
             val result = providerRepository.addM3uProvider(profileName, m3uUrl, epgUrl)
-            result.onFailure { err ->
-                _uiState.value = OnboardingUiState(errorMessage = err.message ?: "Erro ao adicionar lista M3U.")
+            result.onFailure {
+                _uiState.value = OnboardingUiState(errorMessage = "Não foi possível salvar a lista. Confira as URLs da lista e do guia.")
                 return@launch
             }
             runInitialSync(result.getOrThrow(), onFinished)
@@ -127,8 +128,8 @@ class OnboardingViewModel @Inject constructor(
         syncRes.onSuccess {
             _uiState.update { it.copy(isBusy = false, completed = true) }
             onFinished()
-        }.onFailure { err ->
-            _uiState.update { it.copy(isBusy = false, errorMessage = "Provedor salvo, mas a sincronização falhou: ${err.message}") }
+        }.onFailure {
+            _uiState.update { it.copy(isBusy = false, errorMessage = "Provedor salvo, mas a sincronização falhou. Verifique o acesso e tente novamente nas configurações.") }
         }
     }
 }
@@ -144,13 +145,13 @@ fun OnboardingScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     var profileName by rememberSaveable { mutableStateOf("") }
-    var serverUrl by rememberSaveable { mutableStateOf("") }
+    var serverUrl by remember { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
 
     var m3uName by rememberSaveable { mutableStateOf("") }
-    var m3uUrl by rememberSaveable { mutableStateOf("") }
-    var epgUrl by rememberSaveable { mutableStateOf("") }
+    var m3uUrl by remember { mutableStateOf("") }
+    var epgUrl by remember { mutableStateOf("") }
 
     Box(
         contentAlignment = Alignment.Center,

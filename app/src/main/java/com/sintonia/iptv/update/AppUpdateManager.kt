@@ -486,11 +486,12 @@ class AppUpdateManager internal constructor(
             _state.value = _state.value.copy(phase = AppUpdatePhase.Verifying(info))
 
             val expectedSha = info.expectedSha256 ?: fetchChecksumFromAsset(info.checksumAssetUrl)
-            if (expectedSha != null && !expectedSha.equals(computedSha256, ignoreCase = true)) {
+            if (expectedSha == null || !expectedSha.equals(computedSha256, ignoreCase = true)) {
                 partFile.delete()
                 _state.value = _state.value.copy(
                     phase = AppUpdatePhase.Error(
-                        message = "Falha na verificação de integridade (SHA-256). Tente baixar novamente.",
+                        message = if (expectedSha == null) "SHA-256 indisponível. Instalação interrompida."
+                            else "Falha na verificação de integridade (SHA-256). Tente baixar novamente.",
                         info = info,
                         manual = true
                     ),
@@ -561,7 +562,7 @@ class AppUpdateManager internal constructor(
                 val req = Request.Builder().url(url).build()
                 okHttpClient.newCall(req).execute().use { res ->
                     if (!res.isSuccessful) return@use null
-                    val text = res.body?.string().orEmpty()
+                    val text = res.peekBody(4_096L).string()
                     extractSha256Hex(text)
                 }
             }
@@ -577,8 +578,7 @@ class AppUpdateManager internal constructor(
 
     private fun toAppUpdateInfo(dto: GitHubReleaseDto, apkAsset: GitHubAssetDto): AppUpdateInfo {
         val checksumAsset = dto.assets.firstOrNull { asset ->
-            asset.name.equals("${apkAsset.name}.sha256", ignoreCase = true) ||
-                asset.name.endsWith(".sha256", ignoreCase = true)
+            asset.name.equals("${apkAsset.name}.sha256", ignoreCase = true)
         }
         val digestSha = dto.assets
             .firstOrNull { it.name == apkAsset.name }

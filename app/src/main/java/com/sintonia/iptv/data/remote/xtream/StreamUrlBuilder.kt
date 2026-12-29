@@ -1,5 +1,6 @@
 package com.sintonia.iptv.data.remote.xtream
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URLEncoder
 import java.time.Instant
 import java.time.ZoneId
@@ -18,6 +19,20 @@ object StreamUrlBuilder {
             trimmed = "http://$trimmed"
         }
         return trimmed
+    }
+
+    fun sourceUrl(raw: String, server: Boolean = false): String {
+        val value = raw.trim()
+        val url = if ("://" in value) value else "http://$value"
+        val parsed = url.toHttpUrlOrNull()
+        require(value.isNotBlank() && parsed != null && parsed.host.isNotBlank()) {
+            "Informe uma URL HTTP ou HTTPS válida."
+        }
+        if (!server) return url
+        require(parsed.username.isEmpty() && parsed.password.isEmpty() && parsed.query == null && parsed.fragment == null) {
+            "Informe apenas o endereço do servidor Xtream, sem credenciais ou parâmetros."
+        }
+        return url.trimEnd('/')
     }
 
     fun playerApiUrl(baseUrl: String): String = "${normalizeBaseUrl(baseUrl)}/player_api.php"

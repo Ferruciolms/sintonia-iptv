@@ -66,6 +66,7 @@ import com.sintonia.iptv.sync.SyncScheduler
 import com.sintonia.iptv.ui.components.CategoryPill
 import com.sintonia.iptv.ui.components.Formatters
 import com.sintonia.iptv.ui.components.PinDialog
+import com.sintonia.iptv.ui.components.VerifyPinDialog
 import com.sintonia.iptv.ui.components.TvPrimaryButton
 import com.sintonia.iptv.ui.components.TvSecondaryButton
 import com.sintonia.iptv.ui.components.TvToggleRow
@@ -219,6 +220,10 @@ class SettingsViewModel @Inject constructor(
         appUpdateManager.openUpdateDialog()
     }
 
+    suspend fun verifyCurrentPin(pin: String) = parentalLockManager.verifyCurrentPin(pin)
+
+    suspend fun hasPin() = parentalLockManager.hasPinConfigured()
+
     suspend fun setParentalPin(pin: String): Boolean {
         val ok = parentalLockManager.setPin(pin)
         if (ok) toast.value = "PIN parental configurado."
@@ -308,6 +313,23 @@ fun SettingsScreen(
     var showPinSetupDialog by remember { mutableStateOf(false) }
 
     val hasPin = state.settings.parentalPinHash.isNotBlank()
+    var protectedAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun authorize(action: () -> Unit) {
+        scope.launch {
+            if (viewModel.hasPin()) protectedAction = action else action()
+        }
+    }
+
+    protectedAction?.let { action ->
+        VerifyPinDialog(
+            verify = viewModel::verifyCurrentPin,
+            onVerified = {
+                protectedAction = null
+                action()
+            },
+            onDismiss = { protectedAction = null }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -333,7 +355,7 @@ fun SettingsScreen(
                     TvSecondaryButton(
                         label = "Categorias",
                         icon = Icons.Rounded.Category,
-                        onClick = onManageCategories,
+                        onClick = { authorize(onManageCategories) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -357,12 +379,12 @@ fun SettingsScreen(
                         TvSecondaryButton(
                             label = if (hasPin) "Alterar" else "Definir",
                             icon = Icons.Rounded.Lock,
-                            onClick = { showPinSetupDialog = true }
+                            onClick = { authorize { showPinSetupDialog = true } }
                         )
                         if (hasPin) {
                             TvSecondaryButton(
                                 label = "Remover",
-                                onClick = viewModel::clearParentalPin
+                                onClick = { authorize(viewModel::clearParentalPin) }
                             )
                         }
                     }
@@ -569,7 +591,7 @@ fun SettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         TvToggleRow(
                             title = src.name,
-                            subtitle = src.url,
+                            subtitle = if (src.enabled) "Fonte ativa" else "Fonte desativada",
                             checked = src.enabled,
                             onCheckedChange = { viewModel.toggleExtraEpgSource(src.id, it) }
                         )

@@ -69,6 +69,10 @@ class LanSyncMergeEngineTest {
             isCompleted = false,
             updatedAt = 9_000L
         )
+        val deleted = local.copy(isDeleted = true, updatedAt = 10_000L)
+        assertNull(LanSyncMergeEngine.mergeHistory(deleted, remoteNewer, 1L, 1L))
+        val tiedDeletion = remoteNewer.copy(isDeleted = true)
+        assertTrue(LanSyncMergeEngine.mergeHistory(local.copy(updatedAt = 9_000L), tiedDeletion, 1L, 1L)!!.isDeleted)
         val merged = LanSyncMergeEngine.mergeHistory(local, remoteNewer, 1L, 1L)
         assertNotNull(merged)
         assertEquals(75_000L, merged!!.positionMs)
