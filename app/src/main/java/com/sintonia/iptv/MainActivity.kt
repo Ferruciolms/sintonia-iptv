@@ -79,13 +79,13 @@ object DeviceProfileDetector {
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    private var pendingLiveChannelId by mutableStateOf<Long?>(null)
+    private var pendingReminderId by mutableStateOf<Long?>(null)
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIntent(intent)
+        if (savedInstanceState == null) handleIntent(intent)
 
         val isTv = DeviceProfileDetector.isTv(this)
         val isLowPerf = DeviceProfileDetector.isLowPerfDevice(this)
@@ -95,8 +95,8 @@ class MainActivity : ComponentActivity() {
             SintoniaTheme(isTv = isTv, isLowPerf = isLowPerf) {
                 SintoniaAppShell(
                     widthSizeClass = sizeClass.widthSizeClass,
-                    pendingLiveChannelId = pendingLiveChannelId,
-                    onConsumedPendingChannel = { pendingLiveChannelId = null }
+                    pendingReminderId = pendingReminderId,
+                    onConsumedReminder = { pendingReminderId = null }
                 )
             }
         }
@@ -108,13 +108,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        val channelId = intent?.getLongExtra(EXTRA_OPEN_LIVE_CHANNEL_ID, -1L) ?: -1L
-        if (channelId > 0L) {
-            pendingLiveChannelId = channelId
+        val reminderId = intent?.getLongExtra(EXTRA_OPEN_REMINDER_ID, -1L) ?: -1L
+        if (reminderId > 0L) {
+            pendingReminderId = reminderId
         }
     }
 
     companion object {
-        const val EXTRA_OPEN_LIVE_CHANNEL_ID = "open_live_channel_id"
+        const val EXTRA_OPEN_REMINDER_ID = "open_reminder_id"
     }
 }
