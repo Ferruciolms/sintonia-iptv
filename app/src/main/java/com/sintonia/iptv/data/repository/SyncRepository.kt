@@ -30,6 +30,7 @@ import com.sintonia.iptv.data.remote.xtream.XtreamStreamingParser
 import com.sintonia.iptv.data.security.SecretCipher
 import com.sintonia.iptv.domain.catalog.MetadataCleaner
 import com.sintonia.iptv.sync.CatalogSyncCoordinator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -74,17 +75,29 @@ class SyncRepository @Inject constructor(
         includeEpg: Boolean = true,
         onProgress: suspend (SyncProgress) -> Unit = {}
     ): Result<SyncSummary> = withContext(Dispatchers.IO) {
+        syncCoordinator.withProviderLock(providerId) {
+            syncLocked(providerId, includeEpg, onProgress)
+        }
+    }
+
+    private suspend fun syncLocked(
+        providerId: Long,
+        includeEpg: Boolean,
+        onProgress: suspend (SyncProgress) -> Unit
+    ): Result<SyncSummary> =
         runCatching {
             val provider = providerDao.getById(providerId)
                 ?: error("Provedor não encontrado.")
 
             val warnings = mutableListOf<String>()
-            var updatedProvider = provider
+            // Upgrade legacy provider URLs before the first network request.
+            var updatedProvider = protectLegacyCredentials(provider)
 
             // Phase 1: Catalog + FTS index inside CatalogSyncCoordinator so UI stays frozen/glitch-free
             syncCoordinator.runCatalogPhase {
                 if (provider.type == ProviderType.XTREAM) {
-                    val password = cipher.decrypt(provider.encryptedPassword)
+                    val password = cipher.decrypt(updatedProvider.encryptedPassword)
+                    check(password.isNotEmpty()) { "Não foi possível ler a senha do provedor." }
                     updatedProvider = syncXtreamCatalog(updatedProvider, password, warnings, onProgress)
                 } else {
                     updatedProvider = syncM3uCatalog(updatedProvider, onProgress)
@@ -96,22 +109,25 @@ class SyncRepository @Inject constructor(
 
             // Phase 2: EPG import inside EPG coordinator phase (catalog is already live & updated!)
             var programCount = epgDao.countForProvider(providerId)
-            val epgUrl = resolveEpgUrl(updatedProvider)
+            val epgUrl = if (includeEpg) resolveEpgUrl(updatedProvider) else ""
+            var refreshedEpg = false
             if (includeEpg) {
                 syncCoordinator.runEpgPhase {
                     if (epgUrl.isNotBlank()) {
                         onProgress(SyncProgress("Importando guia (EPG)…", 84))
                         runCatching {
                             programCount = importXmltv(providerId, epgUrl)
-                        }.onFailure { warnings += "EPG: ${it.message}" }
+                            refreshedEpg = true
+                        }.onFailure { warnings += "EPG: ${syncError(it)}" }
                     }
                     val extraSources = curationDao.getEnabledExtraEpgSources(providerId)
                     for ((idx, extra) in extraSources.withIndex()) {
                         onProgress(SyncProgress("Importando EPG extra (${idx + 1}/${extraSources.size})…", 90))
                         runCatching {
-                            programCount = importXmltv(providerId, extra.url)
+                            programCount = importXmltv(providerId, cipher.decrypt(extra.url))
+                            refreshedEpg = true
                             curationDao.markExtraEpgSourceSynced(extra.id, System.currentTimeMillis())
-                        }.onFailure { warnings += "EPG ${extra.name}: ${it.message}" }
+                        }.onFailure { warnings += "EPG ${extra.name}: ${syncError(it)}" }
                     }
                     applyManualEpgOverrides(providerId)
                 }
@@ -128,7 +144,7 @@ class SyncRepository @Inject constructor(
                 SyncStateEntity(
                     providerId = providerId,
                     lastCatalogSyncMs = now,
-                    lastEpgSyncMs = if (includeEpg && epgUrl.isNotBlank() && warnings.none { it.startsWith("EPG:") }) now else (prev?.lastEpgSyncMs ?: 0L),
+                    lastEpgSyncMs = if (refreshedEpg) now else (prev?.lastEpgSyncMs ?: 0L),
                     liveCount = liveCount,
                     movieCount = movieCount,
                     seriesCount = seriesCount,
@@ -145,7 +161,24 @@ class SyncRepository @Inject constructor(
                 programCount = programCount,
                 warnings = warnings
             )
+        }.onFailure { if (it is CancellationException) throw it }
+
+    private suspend fun protectLegacyCredentials(provider: ProviderEntity): ProviderEntity {
+        fun protect(value: String): String = when {
+            value.isBlank() || value.startsWith("enc:v1:") -> value
+            else -> cipher.encrypt(cipher.decrypt(value).also { check(it.isNotEmpty()) })
         }
+        val updated = if (provider.type == ProviderType.M3U) {
+            val url = protect(provider.m3uUrl)
+            provider.copy(m3uUrl = url, serverUrl = url, epgUrl = protect(provider.epgUrl))
+        } else {
+            provider.copy(encryptedPassword = protect(provider.encryptedPassword), epgUrl = protect(provider.epgUrl))
+        }
+        if (updated != provider) providerDao.update(updated)
+        for (source in curationDao.getLegacyExtraEpgSources(provider.id)) {
+            curationDao.protectExtraEpgSource(source.id, protect(source.url))
+        }
+        return updated
     }
 
     private suspend fun syncXtreamCatalog(
@@ -185,7 +218,8 @@ class SyncRepository @Inject constructor(
         }
 
         authDef.await().onSuccess { auth ->
-            auth.userInfo?.let { u ->
+            check(auth.userInfo?.auth == 1) { "O servidor não autorizou a sincronização." }
+            requireNotNull(auth.userInfo).let { u ->
                 updatedProvider = updatedProvider.copy(
                     accountStatus = u.status.ifBlank { updatedProvider.accountStatus },
                     expDateEpochSec = u.expDate,
@@ -196,12 +230,14 @@ class SyncRepository @Inject constructor(
                 )
                 providerDao.update(updatedProvider)
             }
-        }.onFailure { warnings += "Conta: ${it.message}" }
+        }.onFailure { warnings += "Conta: ${syncError(it)}" }
 
         val liveCatsResult = liveCatsDef.await()
         val vodCatsResult = vodCatsDef.await()
         val seriesCatsResult = seriesCatsDef.await()
 
+        var successfulCatalogs = 0
+        val previousEpg = catalogDao.getChannelEpgMatchRows(pid).associate { it.streamId to it.epgChannelId }
         val liveCatEntities = liveCatsResult.getOrNull()?.mapIndexed { idx, c ->
             CategoryEntity(pid, ContentType.LIVE, c.categoryId, c.categoryName.ifBlank { "Sem categoria" }, idx)
         }
@@ -237,11 +273,11 @@ class SyncRepository @Inject constructor(
                                 name = s.name.ifBlank { "Canal ${s.streamId}" },
                                 logoUrl = s.streamIcon,
                                 categoryId = s.categoryId,
-                                epgChannelId = s.epgChannelId,
+                                epgChannelId = s.epgChannelId.ifBlank { previousEpg[s.streamId].orEmpty() },
                                 normalizedName = ChannelNameNormalizer.normalize(s.name),
                                 hasCatchup = s.tvArchive == 1 && s.tvArchiveDuration > 0,
                                 catchupDays = s.tvArchiveDuration,
-                                directUrl = s.directSource,
+                                directUrl = cipher.encrypt(s.directSource),
                                 addedEpochSec = s.added
                             )
                         )
@@ -300,68 +336,67 @@ class SyncRepository @Inject constructor(
             val cats = vodCatEntities ?: vodCatsResult.getOrThrow().mapIndexed { idx, c ->
                 CategoryEntity(pid, ContentType.MOVIE, c.categoryId, c.categoryName.ifBlank { "Sem categoria" }, idx)
             }
-            val existingIds = catalogDao.getMovieIds(pid).toHashSet()
+            require(pid > 0L)
             val preservedDetails = catalogDao.getLoadedMovieDetails(pid).associateBy { it.streamId }
-            val newIds = HashSet<Long>(existingIds.size.coerceAtLeast(1_024))
             val batch = ArrayList<MovieEntity>(VOD_COMMIT_BATCH_SIZE)
-
-            xtreamApi.downloadVodStreams(apiUrl, provider.username, password).use { body ->
-                XtreamStreamingParser.parseVodStreams(body.byteStream()) { m ->
-                    newIds.add(m.streamId)
-                    val prev = preservedDetails[m.streamId]
-                    val rawName = m.name.ifBlank { "Filme ${m.streamId}" }
-                    val cleaned = MetadataCleaner.clean(
-                        rawTitle = rawName,
-                        categoryName = vodCatNames[m.categoryId].orEmpty(),
-                        releaseDate = prev?.releaseDate.orEmpty(),
-                        rawGenre = prev?.genre.orEmpty()
-                    )
-                    batch.add(
-                        MovieEntity(
-                            providerId = pid,
-                            streamId = m.streamId,
-                            name = rawName,
-                            posterUrl = m.streamIcon,
-                            backdropUrl = prev?.backdropUrl.orEmpty(),
-                            categoryId = m.categoryId,
-                            containerExtension = m.containerExtension.ifBlank { "mp4" },
-                            directUrl = m.directSource,
-                            rating = if (m.rating > 0.0) m.rating else m.rating5Based * 2.0,
-                            addedEpochSec = m.added,
-                            plot = prev?.plot.orEmpty(),
-                            cast = prev?.cast.orEmpty(),
-                            director = prev?.director.orEmpty(),
-                            genre = cleaned.normalizedGenre.ifBlank { prev?.genre.orEmpty() },
+            // Drop any staging rows left by process death. Readers only query positive provider IDs.
+            catalogDao.deleteAllMovies(-pid)
+            try {
+                xtreamApi.downloadVodStreams(apiUrl, provider.username, password).use { body ->
+                    XtreamStreamingParser.parseVodStreams(body.byteStream()) { m ->
+                        val prev = preservedDetails[m.streamId]
+                        val rawName = m.name.ifBlank { "Filme ${m.streamId}" }
+                        val cleaned = MetadataCleaner.clean(
+                            rawTitle = rawName,
+                            categoryName = vodCatNames[m.categoryId].orEmpty(),
                             releaseDate = prev?.releaseDate.orEmpty(),
-                            durationSecs = prev?.durationSecs ?: 0,
-                            youtubeTrailer = prev?.youtubeTrailer.orEmpty(),
-                            detailsLoaded = prev != null,
-                            cleanTitle = cleaned.cleanTitle,
-                            detectedYear = cleaned.detectedYear,
-                            audioTag = cleaned.audioTag,
-                            qualityTag = cleaned.qualityTag
+                            rawGenre = prev?.genre.orEmpty()
                         )
-                    )
-                    if (batch.size >= VOD_COMMIT_BATCH_SIZE) {
-                        val toFlush = ArrayList(batch)
-                        batch.clear()
-                        db.withTransaction { catalogDao.upsertMovies(toFlush) }
+                        batch.add(
+                            MovieEntity(
+                                providerId = -pid,
+                                streamId = m.streamId,
+                                name = rawName,
+                                posterUrl = m.streamIcon,
+                                backdropUrl = prev?.backdropUrl.orEmpty(),
+                                categoryId = m.categoryId,
+                                containerExtension = m.containerExtension.ifBlank { "mp4" },
+                                directUrl = cipher.encrypt(m.directSource),
+                                rating = if (m.rating > 0.0) m.rating else m.rating5Based * 2.0,
+                                addedEpochSec = m.added,
+                                plot = prev?.plot.orEmpty(),
+                                cast = prev?.cast.orEmpty(),
+                                director = prev?.director.orEmpty(),
+                                genre = cleaned.normalizedGenre.ifBlank { prev?.genre.orEmpty() },
+                                releaseDate = prev?.releaseDate.orEmpty(),
+                                durationSecs = prev?.durationSecs ?: 0,
+                                youtubeTrailer = prev?.youtubeTrailer.orEmpty(),
+                                detailsLoaded = prev != null,
+                                cleanTitle = cleaned.cleanTitle,
+                                detectedYear = cleaned.detectedYear,
+                                audioTag = cleaned.audioTag,
+                                qualityTag = cleaned.qualityTag
+                            )
+                        )
+                        if (batch.size >= VOD_COMMIT_BATCH_SIZE) {
+                            catalogDao.upsertMovies(batch)
+                            batch.clear()
+                        }
                     }
                 }
-            }
-            val toDelete = existingIds.filter { it !in newIds }
-            db.withTransaction {
-                catalogDao.deleteCategories(pid, ContentType.MOVIE)
-                catalogDao.upsertCategories(cats)
-                if (batch.isNotEmpty()) {
-                    catalogDao.upsertMovies(batch)
-                    batch.clear()
+                db.withTransaction {
+                    catalogDao.deleteCategories(pid, ContentType.MOVIE)
+                    catalogDao.upsertCategories(cats)
+                    catalogDao.deleteAllMovies(pid)
+                    catalogDao.publishStagedMovies(pid)
+                    if (batch.isNotEmpty()) catalogDao.upsertMovies(batch.map { it.copy(providerId = pid) })
                 }
-                if (toDelete.isNotEmpty()) {
-                    toDelete.chunked(DELETE_CHUNK_SIZE).forEach { catalogDao.deleteMoviesByIds(pid, it) }
-                }
+            } catch (failure: Throwable) {
+                withContext(kotlinx.coroutines.NonCancellable) { catalogDao.deleteAllMovies(-pid) }
+                throw failure
             }
-        }.onFailure { warnings += "Filmes: ${it.message}" }
+            successfulCatalogs++
+        }.onFailure { warnings += "Filmes: ${syncError(it)}" }
 
         // Commit Live TV in a single atomic transaction
         onProgress(SyncProgress("Salvando canais e séries…", 58))
@@ -378,7 +413,8 @@ class SyncRepository @Inject constructor(
                     toDelete.chunked(DELETE_CHUNK_SIZE).forEach { catalogDao.deleteChannelsByIds(pid, it) }
                 }
             }
-        }.onFailure { warnings += "TV ao vivo: ${it.message}" }
+            successfulCatalogs++
+        }.onFailure { warnings += "TV ao vivo: ${syncError(it)}" }
 
         // Commit Series in a single atomic transaction
         seriesFetchDef.await().onSuccess { (cats, seriesList) ->
@@ -391,11 +427,16 @@ class SyncRepository @Inject constructor(
                 catalogDao.upsertCategories(cats)
                 seriesList.chunked(DB_BATCH_SIZE).forEach { catalogDao.upsertSeries(it) }
                 if (toDelete.isNotEmpty()) {
-                    toDelete.chunked(DELETE_CHUNK_SIZE).forEach { catalogDao.deleteSeriesByIds(pid, it) }
+                    toDelete.chunked(DELETE_CHUNK_SIZE).forEach {
+                        catalogDao.deleteEpisodesForSeriesIds(pid, it)
+                        catalogDao.deleteSeriesByIds(pid, it)
+                    }
                 }
             }
-        }.onFailure { warnings += "Séries: ${it.message}" }
+            successfulCatalogs++
+        }.onFailure { warnings += "Séries: ${syncError(it)}" }
 
+        check(successfulCatalogs > 0) { "Nenhum catálogo válido recebido do servidor Xtream." }
         updatedProvider
     }
 
@@ -404,7 +445,7 @@ class SyncRepository @Inject constructor(
         onProgress: suspend (SyncProgress) -> Unit
     ): ProviderEntity {
         onProgress(SyncProgress("Baixando lista M3U…", 25))
-        val body = xtreamApi.downloadRaw(provider.m3uUrl)
+        val body = xtreamApi.downloadRaw(cipher.decrypt(provider.m3uUrl))
         val liveEntries = mutableListOf<M3uEntry>()
         val movieEntries = mutableListOf<M3uEntry>()
         val seriesEntries = mutableListOf<M3uEntry>()
@@ -421,9 +462,12 @@ class SyncRepository @Inject constructor(
             }
         }
 
+        require(liveEntries.isNotEmpty() || movieEntries.isNotEmpty() || seriesEntries.isNotEmpty()) {
+            "A lista M3U não contém itens válidos."
+        }
         var updatedProvider = provider
         if (provider.epgUrl.isBlank() && !detectedEpg.isNullOrBlank()) {
-            updatedProvider = provider.copy(epgUrl = detectedEpg)
+            updatedProvider = provider.copy(epgUrl = cipher.encrypt(StreamUrlBuilder.sourceUrl(detectedEpg)))
             providerDao.update(updatedProvider)
         }
 
@@ -431,24 +475,26 @@ class SyncRepository @Inject constructor(
         val pid = provider.id
         val nowSec = System.currentTimeMillis() / 1000L
 
+        val previousEpg = catalogDao.getChannelEpgMatchRows(pid).associate { it.streamId to it.epgChannelId }
         val liveGroups = liveEntries.map { it.groupTitle }.distinct()
         val liveCatMap = liveGroups.mapIndexed { i, g -> g to "m3u_live_$i" }.toMap()
         val liveCats = liveGroups.mapIndexed { i, g -> CategoryEntity(pid, ContentType.LIVE, "m3u_live_$i", g, i) }
         val channels = liveEntries.mapIndexed { idx, e ->
+            val streamId = stableId(e.url)
             ChannelEntity(
                 providerId = pid,
-                streamId = stableId(e.url),
+                streamId = streamId,
                 channelNumber = idx + 1,
                 name = e.title,
                 logoUrl = e.tvgLogo,
                 categoryId = liveCatMap[e.groupTitle].orEmpty(),
-                epgChannelId = e.tvgId,
+                epgChannelId = e.tvgId.ifBlank { previousEpg[streamId].orEmpty() },
                 normalizedName = ChannelNameNormalizer.normalize(e.tvgName.ifBlank { e.title }),
                 hasCatchup = e.catchup.isNotBlank() && e.catchupDays > 0,
                 catchupDays = e.catchupDays,
-                directUrl = e.url,
+                directUrl = cipher.encrypt(e.url),
                 userAgent = e.userAgent,
-                referrer = e.referrer,
+                referrer = e.referrer?.let(cipher::encrypt),
                 addedEpochSec = nowSec
             )
         }
@@ -464,7 +510,7 @@ class SyncRepository @Inject constructor(
                 name = e.title,
                 posterUrl = e.tvgLogo,
                 categoryId = movieCatMap[e.groupTitle].orEmpty(),
-                directUrl = e.url,
+                directUrl = cipher.encrypt(e.url),
                 addedEpochSec = nowSec,
                 cleanTitle = cleaned.cleanTitle,
                 detectedYear = cleaned.detectedYear,
@@ -504,7 +550,7 @@ class SyncRepository @Inject constructor(
                     seasonNumber = seasonNum,
                     episodeNumber = epNum,
                     title = ep.title,
-                    directUrl = ep.url,
+                    directUrl = cipher.encrypt(ep.url),
                     posterUrl = ep.tvgLogo
                 )
             }
@@ -530,6 +576,8 @@ class SyncRepository @Inject constructor(
             val newSerIds = seriesList.mapTo(HashSet(seriesList.size)) { it.seriesId }
             seriesList.chunked(DB_BATCH_SIZE).forEach { catalogDao.upsertSeries(it) }
             prevSerIds.filter { it !in newSerIds }.chunked(DELETE_CHUNK_SIZE).forEach { catalogDao.deleteSeriesByIds(pid, it) }
+            // An M3U is a complete snapshot, including episodes removed from surviving series.
+            catalogDao.deleteAllEpisodes(pid)
             episodesList.chunked(DB_BATCH_SIZE).forEach { catalogDao.upsertEpisodes(it) }
         }
         return updatedProvider
@@ -537,7 +585,7 @@ class SyncRepository @Inject constructor(
 
     suspend fun importXmltv(providerId: Long, epgUrl: String): Int = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val cacheKey = "$providerId|$epgUrl"
+        val cacheKey = "$providerId|${stableId(epgUrl)}"
         val existingCount = epgDao.countForProvider(providerId)
         val cachedHeaders = if (existingCount > 0) epgHttpCache[cacheKey] else null
 
@@ -548,22 +596,17 @@ class SyncRepository @Inject constructor(
         )
 
         if (response.code() == 304 && existingCount > 0) {
+            response.errorBody()?.close()
             return@withContext existingCount
         }
         if (!response.isSuccessful) {
+            response.errorBody()?.close()
             error("HTTP ${response.code()} ao baixar EPG.")
         }
         val body = response.body() ?: error("Resposta vazia do EPG.")
 
         val newEtag = response.headers()["ETag"]
         val newLastModified = response.headers()["Last-Modified"]
-        if (!newEtag.isNullOrBlank() || !newLastModified.isNullOrBlank()) {
-            epgHttpCache[cacheKey] = EpgHttpCache(newEtag, newLastModified)
-        }
-
-        val manualOverrides = curationDao.getManualEpgMappings(providerId).associateBy { it.streamId }
-        val channelRows = catalogDao.getChannelEpgMatchRows(providerId)
-
         // Short large-batch transactions so SQLite write locks are never held across slow network I/O
         val stats = body.use { respBody ->
             respBody.byteStream().use { stream ->
@@ -588,6 +631,9 @@ class SyncRepository @Inject constructor(
             }
         }
 
+        check(stats.totalImported > 0) { "Guia sem programas no período." }
+        val manualOverrides = curationDao.getManualEpgMappings(providerId).associateBy { it.streamId }
+        val channelRows = catalogDao.getChannelEpgMatchRows(providerId)
         val availableXmltvIds = stats.channelDisplayNames.values.toHashSet()
         db.withTransaction {
             for (ch in channelRows) {
@@ -613,6 +659,11 @@ class SyncRepository @Inject constructor(
                 minEpochMs = now - XmltvImporter.RETENTION_PAST_MS,
                 maxEpochMs = now + XmltvImporter.RETENTION_FUTURE_MS
             )
+        }
+        if (newEtag.isNullOrBlank() && newLastModified.isNullOrBlank()) {
+            epgHttpCache.remove(cacheKey)
+        } else {
+            epgHttpCache[cacheKey] = EpgHttpCache(newEtag, newLastModified)
         }
         epgDao.countForProvider(providerId)
     }
@@ -746,12 +797,20 @@ class SyncRepository @Inject constructor(
     }
 
     private fun resolveEpgUrl(provider: ProviderEntity): String {
-        if (provider.epgUrl.isNotBlank()) return provider.epgUrl
+        if (provider.epgUrl.isNotBlank()) return cipher.decrypt(provider.epgUrl)
         if (provider.type == ProviderType.XTREAM) {
             val password = cipher.decrypt(provider.encryptedPassword)
             return StreamUrlBuilder.xmltvUrl(provider.serverUrl, provider.username, password)
         }
         return ""
+    }
+
+    private fun syncError(error: Throwable): String = when (error) {
+        is CancellationException -> throw error
+        is retrofit2.HttpException -> "HTTP ${error.code()}"
+        is java.net.SocketTimeoutException -> "Tempo de conexão esgotado."
+        is java.io.IOException -> "Falha ao receber dados."
+        else -> "Não foi possível importar os dados."
     }
 
     private fun decodeMaybeBase64(raw: String): String {

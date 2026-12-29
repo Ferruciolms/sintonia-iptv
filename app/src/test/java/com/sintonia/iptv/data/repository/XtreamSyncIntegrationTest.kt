@@ -40,11 +40,17 @@ class XtreamSyncIntegrationTest {
     private lateinit var db: SintoniaDatabase
     private lateinit var syncRepository: SyncRepository
     private lateinit var searchRepository: SearchRepository
-    private var removeSecondChannel = false
+    @Volatile private var vodOverride: String? = null
+    @Volatile private var invalidCatalog = false
+    @Volatile private var playlist = ""
+    @Volatile private var rejectAuth = false
+    @Volatile private var removeSecondChannel = false
 
     private val fakeCipher = object : SecretCipher {
-        override fun encrypt(plainText: String): String = plainText
-        override fun decrypt(cipherText: String): String = cipherText
+        override fun encrypt(plainText: String): String =
+            if (plainText.isEmpty()) "" else "enc:v1:" + plainText.reversed()
+        override fun decrypt(cipherText: String): String =
+            if (cipherText.startsWith("enc:v1:")) cipherText.removePrefix("enc:v1:").reversed() else cipherText
     }
 
     @Before
@@ -59,6 +65,9 @@ class XtreamSyncIntegrationTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
+                    path.startsWith("/list") -> MockResponse().setBody(playlist)
+                    invalidCatalog && path.contains("action=") -> MockResponse().setBody("""{"error":"unavailable"}""")
+                    rejectAuth -> MockResponse().setBody("""{"user_info":{"auth":0}}""")
                     path.contains("xmltv.php") -> MockResponse().setBody(
                         """
                         <tv>
@@ -85,6 +94,7 @@ class XtreamSyncIntegrationTest {
                     }
                     path.contains("action=get_vod_categories") ->
                         MockResponse().setBody("""[{"category_id":"10","category_name":"Ficção"}]""")
+                    path.contains("action=get_vod_streams") && vodOverride != null -> MockResponse().setBody(requireNotNull(vodOverride))
                     path.contains("action=get_vod_streams") ->
                         MockResponse().setBody("""[{"stream_id":500,"name":"Interestelar","category_id":"10","container_extension":"mp4","rating":"8.7","added":"1700000000"}]""")
                     path.contains("action=get_series_categories") ->
@@ -165,11 +175,98 @@ class XtreamSyncIntegrationTest {
         assertEquals(1, searchHits.size)
         assertEquals(500L, searchHits[0].contentId)
 
+        invalidCatalog = true
+        assertTrue(syncRepository.syncProvider(pid, includeEpg = false).isFailure)
+        assertEquals(2, db.catalogDao().countChannels(pid))
+        assertEquals(1, db.catalogDao().countMovies(pid))
+        assertEquals(1, db.catalogDao().countSeries(pid))
+        invalidCatalog = false
+
         // Incremental re-sync removes channel 102 while preserving favorites
         removeSecondChannel = true
+        rejectAuth = true
+        assertTrue(syncRepository.syncProvider(pid, includeEpg = false).isFailure)
+        assertEquals(2, db.catalogDao().countChannels(pid))
+        rejectAuth = false
         val secondSync = syncRepository.syncProvider(pid, includeEpg = false)
         assertTrue(secondSync.isSuccess)
         assertEquals(1, db.catalogDao().getChannels(pid).size)
+        assertEquals("globo.xmltv", db.catalogDao().getChannel(pid, 101L)?.epgChannelId)
         assertEquals(1, db.userStateDao().getFavorites(pid).size)
+    }
+
+    @Test
+    fun interruptedVodAfterFullBatchPreservesPublishedMovies() = runTest {
+        val pid = db.providerDao().insert(
+            ProviderEntity(name = "Teste", type = ProviderType.XTREAM,
+                serverUrl = server.url("/").toString(), username = "u", encryptedPassword = "p")
+        )
+        syncRepository.syncProvider(pid, false).getOrThrow()
+        val batch = (1..6000).joinToString(",") { """{"stream_id":$it,"name":"Novo"}""" }
+        vodOverride = "[$batch,"
+        val interrupted = syncRepository.syncProvider(pid, false).getOrThrow()
+        assertTrue(interrupted.warnings.any { it.startsWith("Filmes:") })
+        assertEquals(1, db.catalogDao().countMovies(pid))
+        assertEquals("Interestelar", db.catalogDao().getMovie(pid, 500L)?.name)
+        assertEquals(0, db.catalogDao().countMovies(-pid))
+        vodOverride = "[$batch]"
+        val complete = syncRepository.syncProvider(pid, false).getOrThrow()
+        assertEquals(6000, complete.movieCount)
+        assertEquals("Novo", db.catalogDao().getMovie(pid, 500L)?.name)
+        assertEquals(0, db.catalogDao().countMovies(-pid))
+    }
+
+    @Test
+    fun favoriteToggleIsAtomicAndScopedByProfile() = runTest {
+        val dao = db.userStateDao()
+        assertTrue(dao.toggleFavorite(1L, 1L, ContentType.LIVE, 41L))
+        val first = dao.findFavorite(1L, 1L, ContentType.LIVE, 41L)!!
+        assertTrue(dao.toggleFavorite(1L, 2L, ContentType.LIVE, 41L))
+        assertTrue(!dao.toggleFavorite(1L, 1L, ContentType.LIVE, 41L))
+        val removed = dao.findFavorite(1L, 1L, ContentType.LIVE, 41L)!!
+        assertTrue(removed.isDeleted && removed.updatedAt > first.updatedAt)
+        assertEquals(1, dao.getFavorites(1L, 2L).size)
+    }
+
+    @Test
+    fun remindersCanOnlyBeClaimedOnceAndDeletedRemindersCannotFire() = runTest {
+        val dao = db.epgReminderDao()
+        val item = com.sintonia.iptv.data.local.EpgReminderEntity(
+            providerId = 1L, channelStreamId = 9L, channelName = "Teste",
+            programTitle = "Programa", startEpochMs = 300000L, triggerAtEpochMs = 180000L
+        )
+        val id = dao.insert(item)
+        assertEquals(1, dao.markTriggered(id))
+        assertEquals(0, dao.markTriggered(id))
+        assertEquals(1L, dao.getTriggered(id)?.providerId)
+        val other = dao.insert(item.copy(channelStreamId = 10L))
+        dao.deleteForProvider(1L)
+        assertEquals(0, dao.markTriggered(other))
+        assertEquals(null, dao.getTriggered(id))
+    }
+
+    @Test
+    fun invalidPlaylistDoesNotEraseCatalogAndValidSnapshotPrunesEpisodes() = runTest {
+        val url = server.url("/list").toString()
+        val pid = db.providerDao().insert(
+            ProviderEntity(name = "M3U", type = ProviderType.M3U, serverUrl = url, m3uUrl = url)
+        )
+        val first = "#EXTM3U\n#EXTINF:-1,Show S01E01\nhttps://example.org/series/1.mp4\n"
+        playlist = first + "#EXTINF:-1,Show S01E02\nhttps://example.org/series/2.mp4\n"
+        syncRepository.syncProvider(pid, false).getOrThrow()
+        val saved = db.providerDao().getById(pid)!!
+        assertTrue(saved.serverUrl != url && saved.m3uUrl != url)
+        assertEquals(url, fakeCipher.decrypt(saved.m3uUrl))
+        val series = db.catalogDao().getSeriesIds(pid).single()
+        val firstUrl = db.catalogDao().getEpisodes(pid, series).first().directUrl
+        assertTrue(firstUrl.startsWith("enc:v1:"))
+        assertEquals("https://example.org/series/1.mp4", fakeCipher.decrypt(firstUrl))
+        assertEquals(2, db.catalogDao().getEpisodes(pid, series).size)
+        playlist = "<html>Access denied</html>"
+        assertTrue(syncRepository.syncProvider(pid, false).isFailure)
+        assertEquals(2, db.catalogDao().getEpisodes(pid, series).size)
+        playlist = first
+        syncRepository.syncProvider(pid, false).getOrThrow()
+        assertEquals(1, db.catalogDao().getEpisodes(pid, series).size)
     }
 }

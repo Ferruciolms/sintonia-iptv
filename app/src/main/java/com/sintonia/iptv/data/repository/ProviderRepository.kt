@@ -16,6 +16,7 @@ import com.sintonia.iptv.data.prefs.AppPreferences
 import com.sintonia.iptv.data.remote.xtream.StreamUrlBuilder
 import com.sintonia.iptv.data.remote.xtream.XtreamApi
 import com.sintonia.iptv.data.security.SecretCipher
+import com.sintonia.iptv.sync.CatalogSyncCoordinator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
@@ -43,7 +44,8 @@ class ProviderRepository @Inject constructor(
     private val searchDao: SearchDao,
     private val xtreamApi: XtreamApi,
     private val cipher: SecretCipher,
-    private val preferences: AppPreferences
+    private val preferences: AppPreferences,
+    private val syncCoordinator: CatalogSyncCoordinator
 ) {
     fun observeProviders(): Flow<List<ProviderEntity>> = providerDao.observeAll()
 
@@ -70,8 +72,7 @@ class ProviderRepository @Inject constructor(
         username: String,
         password: String
     ): Result<XtreamValidationResult> = runCatching {
-        val normalizedUrl = StreamUrlBuilder.normalizeBaseUrl(rawServerUrl)
-        require(normalizedUrl.isNotBlank()) { "Informe a URL do servidor." }
+        val normalizedUrl = StreamUrlBuilder.sourceUrl(rawServerUrl, server = true)
         require(username.isNotBlank()) { "Informe o usuário." }
         require(password.isNotBlank()) { "Informe a senha." }
 
@@ -118,16 +119,16 @@ class ProviderRepository @Inject constructor(
         m3uUrl: String,
         epgUrl: String
     ): Result<Long> = runCatching {
-        val cleanM3u = StreamUrlBuilder.normalizeBaseUrl(m3uUrl)
-        require(cleanM3u.isNotBlank()) { "Informe a URL da lista M3U." }
-        val cleanEpg = epgUrl.trim().takeIf { it.isNotBlank() }?.let(StreamUrlBuilder::normalizeBaseUrl).orEmpty()
+        val cleanM3u = StreamUrlBuilder.sourceUrl(m3uUrl)
+        val cleanEpg = epgUrl.trim().takeIf { it.isNotBlank() }?.let { StreamUrlBuilder.sourceUrl(it) }.orEmpty()
+        val protectedUrl = cipher.encrypt(cleanM3u)
 
         val entity = ProviderEntity(
             name = name.trim().ifBlank { "Lista M3U" },
             type = ProviderType.M3U,
-            serverUrl = cleanM3u,
-            m3uUrl = cleanM3u,
-            epgUrl = cleanEpg,
+            serverUrl = protectedUrl,
+            m3uUrl = protectedUrl,
+            epgUrl = cipher.encrypt(cleanEpg),
             accountStatus = "Active"
         )
         val id = providerDao.insert(entity)
@@ -139,7 +140,7 @@ class ProviderRepository @Inject constructor(
         preferences.setActiveProviderId(providerId)
     }
 
-    suspend fun deleteProvider(providerId: Long) {
+    suspend fun deleteProvider(providerId: Long) = syncCoordinator.withProviderLock(providerId) {
         db.withTransaction {
             catalogDao.deleteAllProviderCatalog(providerId)
             curationDao.deleteCategoryPreferencesForProvider(providerId)
@@ -156,7 +157,8 @@ class ProviderRepository @Inject constructor(
             searchDao.deleteForProvider(providerId)
             providerDao.deleteById(providerId)
         }
-        val remaining = providerDao.getAll()
-        preferences.setActiveProviderId(remaining.firstOrNull()?.id)
+        if (preferences.settings.first().activeProviderId == providerId) {
+            preferences.setActiveProviderId(providerDao.getAll().firstOrNull()?.id)
+        }
     }
 }
