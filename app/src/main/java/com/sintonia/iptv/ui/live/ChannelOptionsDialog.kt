@@ -41,7 +41,8 @@ internal fun ChannelOptionsDialog(
     title: String,
     subtitle: String?,
     options: List<ChannelOption>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    description: String? = null
 ) {
     val firstOption = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -74,6 +75,15 @@ internal fun ChannelOptionsDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         color = SintoniaColors.TextSecondary,
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!description.isNullOrBlank()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SintoniaColors.TextPrimary,
+                        maxLines = 5,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

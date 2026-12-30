@@ -249,7 +249,7 @@ fun TvSecondaryButton(
                 )
                 Spacer(Modifier.width(7.dp))
             }
-            Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.util.Rational
 import android.view.KeyEvent
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -52,12 +53,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
@@ -83,6 +84,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -138,6 +140,10 @@ import com.sintonia.iptv.data.local.ChannelEntity
 import com.sintonia.iptv.data.local.EpisodeEntity
 import com.sintonia.iptv.data.local.ProgramEntity
 import com.sintonia.iptv.ui.components.Formatters
+import com.sintonia.iptv.ui.components.LocalTvFocusMemory
+import com.sintonia.iptv.ui.components.TvFocusMemory
+import com.sintonia.iptv.ui.live.LiveScreen
+import com.sintonia.iptv.ui.live.PlayerGuide
 import com.sintonia.iptv.ui.components.TvPrimaryButton
 import com.sintonia.iptv.ui.components.TvSecondaryButton
 import com.sintonia.iptv.ui.components.TvSelectableDialogRow
@@ -205,7 +211,8 @@ fun PlayerScreen(
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
 
     var controlsVisible by remember { mutableStateOf(!isTv) }
-    var showChannelDrawer by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var showTrackDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showVariantDialog by remember { mutableStateOf(false) }
@@ -219,7 +226,7 @@ fun PlayerScreen(
     var initialControlsFocus by remember { mutableStateOf(ControlsInitialFocusTarget.FIRST_MENU_ITEM) }
     var nextEpDismissedForId by remember { mutableLongStateOf(-1L) }
 
-    val isMenuOpen = controlsVisible || showChannelDrawer || showTrackDialog || showSpeedDialog || showVariantDialog
+    val isMenuOpen = controlsVisible || showGuide || showTrackDialog || showSpeedDialog || showVariantDialog
     val keyDispatcher = remember { TvPlayerKeyDispatcher() }
 
     var isPlaying by remember { mutableStateOf(false) }
@@ -244,7 +251,6 @@ fun PlayerScreen(
     val firstMenuItemFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
     val seekBarFocus = remember { FocusRequester() }
-    val drawerFocus = remember { FocusRequester() }
 
     // Immersive fullscreen mode (hide Android status/nav bars on phone/tablet while watching)
     DisposableEffect(context) {
@@ -461,7 +467,7 @@ fun PlayerScreen(
     // Manage deterministic TV / D-pad focus transitions when overlay state changes
     LaunchedEffect(
         controlsVisible,
-        showChannelDrawer,
+        showGuide,
         showTrackDialog,
         showSpeedDialog,
         showVariantDialog,
@@ -471,10 +477,8 @@ fun PlayerScreen(
     ) {
         if (isTv || menuOpenedByDpad) {
             when {
-                showChannelDrawer -> {
-                    delay(60L)
-                    runCatching { drawerFocus.requestFocus() }
-                }
+                // The guide places the cursor itself
+                showGuide -> Unit
                 controlsVisible && !showTrackDialog && !showSpeedDialog && !showVariantDialog && !isScreenLocked -> {
                     delay(60L)
                     when (initialControlsFocus) {
@@ -498,14 +502,14 @@ fun PlayerScreen(
     // Auto-hide main controls overlay after 5s of inactivity (resets on D-pad navigation)
     LaunchedEffect(
         controlsVisible,
-        showChannelDrawer,
+        showGuide,
         showTrackDialog,
         showSpeedDialog,
         showVariantDialog,
         isScreenLocked,
         controlsInteractionNonce
     ) {
-        if (controlsVisible && !showChannelDrawer && !showTrackDialog && !showSpeedDialog && !showVariantDialog && !isScreenLocked) {
+        if (controlsVisible && !showGuide && !showTrackDialog && !showSpeedDialog && !showVariantDialog && !isScreenLocked) {
             delay(5_000L)
             controlsVisible = false
         }
@@ -544,7 +548,7 @@ fun PlayerScreen(
                 val isKeyUp = keyEvent.type == KeyEventType.KeyUp
                 val overlayState = PlayerKeyOverlayState(
                     controlsVisible = controlsVisible,
-                    showChannelDrawer = showChannelDrawer,
+                    showGuide = showGuide,
                     showTrackDialog = showTrackDialog,
                     showSpeedDialog = showSpeedDialog,
                     showVariantDialog = showVariantDialog,
@@ -561,7 +565,7 @@ fun PlayerScreen(
                 )
                 when (action) {
                     PlayerKeyAction.PassThrough -> {
-                        if (isKeyDown && controlsVisible && !showChannelDrawer && !showTrackDialog && !showSpeedDialog && !showVariantDialog) {
+                        if (isKeyDown && controlsVisible && !showGuide && !showTrackDialog && !showSpeedDialog && !showVariantDialog) {
                             controlsInteractionNonce++
                         }
                         false
@@ -602,6 +606,11 @@ fun PlayerScreen(
                         controlsVisible = true
                         true
                     }
+                    PlayerKeyAction.ToggleGuide -> {
+                        controlsVisible = false
+                        showGuide = !showGuide
+                        true
+                    }
                     PlayerKeyAction.ToggleMediaPlayPause -> {
                         exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() }
                         initialControlsFocus = ControlsInitialFocusTarget.PLAY_PAUSE
@@ -619,7 +628,8 @@ fun PlayerScreen(
                             showVariantDialog -> showVariantDialog = false
                             showTrackDialog -> showTrackDialog = false
                             showSpeedDialog -> showSpeedDialog = false
-                            showChannelDrawer -> showChannelDrawer = false
+                            // The guide steps back on its own: programs, channel, categories, closed
+                            showGuide -> backDispatcher?.onBackPressed()
                             controlsVisible -> controlsVisible = false
                             else -> onBack()
                         }
@@ -629,13 +639,13 @@ fun PlayerScreen(
             }
             .focusRequester(rootFocus)
             .focusable()
-            .pointerInput(isScreenLocked, showChannelDrawer, stream?.isLive, state.canTimeshift) {
+            .pointerInput(isScreenLocked, showGuide, stream?.isLive, state.canTimeshift) {
                 detectTapGestures(
                     onTap = {
                         if (isScreenLocked) {
                             showLockHint = true
-                        } else if (showChannelDrawer) {
-                            showChannelDrawer = false
+                        } else if (showGuide) {
+                            showGuide = false
                         } else {
                             controlsVisible = !controlsVisible
                         }
@@ -667,7 +677,8 @@ fun PlayerScreen(
                         accumVolumeDelta = 0f
                     },
                     onVerticalDrag = { _, dragAmount ->
-                        if (isScreenLocked) return@detectVerticalDragGestures
+                        // Dragging over the guide must not change volume or brightness
+                        if (isScreenLocked || showGuide) return@detectVerticalDragGestures
                         val deltaFrac = -dragAmount / (size.height.coerceAtLeast(1) * 0.75f)
                         if (startedOnLeft) {
                             val next = (currentBrightness + deltaFrac).coerceIn(0.05f, 1f)
@@ -925,7 +936,7 @@ fun PlayerScreen(
 
         // Main Apple TV+ minimal Controls Overlay
         AnimatedVisibility(
-            visible = controlsVisible && !showChannelDrawer && !isScreenLocked,
+            visible = controlsVisible && !showGuide && !isScreenLocked,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -1177,7 +1188,7 @@ fun PlayerScreen(
 
                     // LazyRow prevents chip overflow/clipping on any phone or TV width
                     val firstOptionKey = when {
-                        state.currentChannel != null -> "channels"
+                        state.currentChannel != null -> "guide"
                         state.nextEpisode != null -> "next_ep"
                         else -> "tracks"
                     }
@@ -1191,12 +1202,15 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (state.currentChannel != null) {
-                            item("channels") {
+                            item("guide") {
                                 PlayerChipButton(
-                                    icon = Icons.AutoMirrored.Rounded.List,
-                                    label = "Canais",
-                                    onClick = { showChannelDrawer = true },
-                                    modifier = if (firstOptionKey == "channels") {
+                                    icon = Icons.Rounded.CalendarMonth,
+                                    label = "Guia",
+                                    onClick = {
+                                        controlsVisible = false
+                                        showGuide = true
+                                    },
+                                    modifier = if (firstOptionKey == "guide") {
                                         Modifier.focusRequester(firstMenuItemFocus).then(chipUpFocusMod)
                                     } else chipUpFocusMod
                                 )
@@ -1299,7 +1313,7 @@ fun PlayerScreen(
         }
 
         // Isolated Next Episode Countdown Card (observes progressFlow independently)
-        if (state.nextEpisode != null && stream?.isLive == false && !showChannelDrawer) {
+        if (state.nextEpisode != null && stream?.isLive == false && !showGuide) {
             NextEpisodeCountdownOverlay(
                 nextEpisode = state.nextEpisode!!,
                 dismissedForId = nextEpDismissedForId,
@@ -1312,29 +1326,34 @@ fun PlayerScreen(
             )
         }
 
-        // Full Live TV 2-Pane Overlay Drawer
+        // The guide, translucent over the video that keeps playing
+        val guideChannel = state.currentChannel
         AnimatedVisibility(
-            visible = showChannelDrawer,
-            enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+            visible = showGuide && guideChannel != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
-            FullLiveChannelDrawer(
-                isTv = isTv,
-                categories = state.liveCategories,
-                channels = state.channels,
-                favoriteIds = state.favoriteChannelIds,
-                recentIds = state.recentChannelIds,
-                currentPrograms = state.currentPrograms,
-                currentChannel = state.currentChannel,
-                drawerFocusRequester = drawerFocus,
-                onSelectChannel = { ch ->
-                    showChannelDrawer = false
-                    controlsVisible = false
-                    viewModel.selectChannel(ch)
-                },
-                onDismiss = { showChannelDrawer = false }
-            )
+            if (guideChannel != null) {
+                val focusMemory = remember { TvFocusMemory() }
+                CompositionLocalProvider(LocalTvFocusMemory provides focusMemory) {
+                    LiveScreen(
+                        onPlayChannel = { channelId ->
+                            showGuide = false
+                            viewModel.selectFromGuide(channelId)
+                        },
+                        onPlayCatchup = { channelId, startMs, durationMin, title ->
+                            showGuide = false
+                            viewModel.replayFromGuide(channelId, startMs, durationMin, title)
+                        },
+                        playerGuide = PlayerGuide(
+                            channelId = guideChannel.streamId,
+                            categoryId = guideChannel.categoryId.ifBlank { null },
+                            onClose = { showGuide = false }
+                        )
+                    )
+                }
+            }
         }
 
         // Audio / Subtitle Tracks Dialog (D-pad focusable)
@@ -1792,375 +1811,6 @@ private fun PlayerCircleIconButton(
             tint = fg,
             modifier = Modifier.size(size * 0.54f)
         )
-    }
-}
-
-@Composable
-private fun FullLiveChannelDrawer(
-    isTv: Boolean,
-    categories: List<CategoryEntity>,
-    channels: List<ChannelEntity>,
-    favoriteIds: Set<Long>,
-    recentIds: List<Long>,
-    currentPrograms: Map<String, ProgramEntity>,
-    currentChannel: ChannelEntity?,
-    drawerFocusRequester: FocusRequester,
-    onSelectChannel: (ChannelEntity) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var selectedFilter by remember(currentChannel?.categoryId) {
-        mutableStateOf(
-            currentChannel?.categoryId?.takeIf { it.isNotBlank() } ?: DrawerSpecialFilter.ALL
-        )
-    }
-
-    val filteredChannels = remember(selectedFilter, channels, favoriteIds, recentIds) {
-        when (selectedFilter) {
-            DrawerSpecialFilter.ALL -> channels
-            DrawerSpecialFilter.FAVORITES -> channels.filter { it.streamId in favoriteIds }
-            DrawerSpecialFilter.RECENTS -> {
-                val byId = channels.associateBy { it.streamId }
-                recentIds.mapNotNull { byId[it] }
-            }
-            else -> channels.filter { it.categoryId == selectedFilter }
-        }
-    }
-
-    val nowMs = System.currentTimeMillis()
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val useTwoColumns = isTv || isLandscape
-    val drawerWidth = when {
-        isTv -> 620.dp
-        isLandscape -> 520.dp
-        else -> 360.dp
-    }
-    val groupsColWidth = if (isTv) 210.dp else 180.dp
-    val channelsListState = rememberLazyListState()
-    val groupsListState = rememberLazyListState()
-    val focusTargetChannelId = remember(filteredChannels, currentChannel?.streamId) {
-        filteredChannels.firstOrNull { it.streamId == currentChannel?.streamId }?.streamId
-            ?: filteredChannels.firstOrNull()?.streamId
-    }
-
-    LaunchedEffect(useTwoColumns, selectedFilter) {
-        if (useTwoColumns) {
-            val catIdx = categories.indexOfFirst { it.categoryId == selectedFilter }
-            if (catIdx >= 0) {
-                groupsListState.scrollToItem(catIdx + 4) // header + Favorites + Recents + All
-            }
-        }
-    }
-
-    LaunchedEffect(selectedFilter, focusTargetChannelId) {
-        val targetIndex = filteredChannels.indexOfFirst { it.streamId == focusTargetChannelId }
-        if (targetIndex >= 0) {
-            channelsListState.scrollToItem(targetIndex)
-        }
-    }
-
-    Row(modifier = Modifier.fillMaxSize()) {
-        Surface(
-            color = Color(0xEE08080A),
-            modifier = Modifier
-                .fillMaxHeight()
-                .width(drawerWidth)
-                .then(if (!isTv) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier)
-        ) {
-            if (useTwoColumns) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    LazyColumn(
-                        state = groupsListState,
-                        contentPadding = PaddingValues(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .width(groupsColWidth)
-                            .fillMaxHeight()
-                            .background(Color(0x66000000))
-                    ) {
-                        item {
-                            Text(
-                                text = "Grupos",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = SintoniaColors.TextSecondary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                            )
-                        }
-                        item(key = DrawerSpecialFilter.FAVORITES) {
-                            DrawerCategoryRow(
-                                label = "Favoritos (${favoriteIds.size})",
-                                selected = selectedFilter == DrawerSpecialFilter.FAVORITES,
-                                onClick = { selectedFilter = DrawerSpecialFilter.FAVORITES }
-                            )
-                        }
-                        item(key = DrawerSpecialFilter.RECENTS) {
-                            DrawerCategoryRow(
-                                label = "Recentes",
-                                selected = selectedFilter == DrawerSpecialFilter.RECENTS,
-                                onClick = { selectedFilter = DrawerSpecialFilter.RECENTS }
-                            )
-                        }
-                        item(key = DrawerSpecialFilter.ALL) {
-                            DrawerCategoryRow(
-                                label = "Todos os canais",
-                                selected = selectedFilter == DrawerSpecialFilter.ALL,
-                                onClick = { selectedFilter = DrawerSpecialFilter.ALL }
-                            )
-                        }
-                        items(categories, key = { it.categoryId }) { cat ->
-                            DrawerCategoryRow(
-                                label = cat.name,
-                                selected = selectedFilter == cat.categoryId,
-                                onClick = { selectedFilter = cat.categoryId }
-                            )
-                        }
-                    }
-
-                    LazyColumn(
-                        state = channelsListState,
-                        contentPadding = PaddingValues(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    ) {
-                        item {
-                            Text(
-                                text = "Canais (${filteredChannels.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = SintoniaColors.TextSecondary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                            )
-                        }
-                        items(filteredChannels, key = { it.streamId }) { ch ->
-                            val isSelected = ch.streamId == currentChannel?.streamId
-                            DrawerChannelRow(
-                                channel = ch,
-                                program = currentPrograms[ch.epgChannelId],
-                                isSelected = isSelected,
-                                isFavorite = ch.streamId in favoriteIds,
-                                nowMs = nowMs,
-                                onClick = { onSelectChannel(ch) },
-                                modifier = if (ch.streamId == focusTargetChannelId) {
-                                    Modifier.focusRequester(drawerFocusRequester)
-                                } else Modifier
-                            )
-                        }
-                    }
-                }
-            } else {
-                Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-                    Text("Canais ao vivo", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                    Spacer(Modifier.height(10.dp))
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        item(key = DrawerSpecialFilter.FAVORITES) {
-                            DrawerCompactTab("Favoritos (${favoriteIds.size})", selectedFilter == DrawerSpecialFilter.FAVORITES) {
-                                selectedFilter = DrawerSpecialFilter.FAVORITES
-                            }
-                        }
-                        item(key = DrawerSpecialFilter.RECENTS) {
-                            DrawerCompactTab("Recentes", selectedFilter == DrawerSpecialFilter.RECENTS) {
-                                selectedFilter = DrawerSpecialFilter.RECENTS
-                            }
-                        }
-                        item(key = DrawerSpecialFilter.ALL) {
-                            DrawerCompactTab("Todos", selectedFilter == DrawerSpecialFilter.ALL) {
-                                selectedFilter = DrawerSpecialFilter.ALL
-                            }
-                        }
-                        items(categories, key = { it.categoryId }) { cat ->
-                            DrawerCompactTab(cat.name, selectedFilter == cat.categoryId) {
-                                selectedFilter = cat.categoryId
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    LazyColumn(state = channelsListState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(filteredChannels, key = { it.streamId }) { ch ->
-                            DrawerChannelRow(
-                                channel = ch,
-                                program = currentPrograms[ch.epgChannelId],
-                                isSelected = ch.streamId == currentChannel?.streamId,
-                                isFavorite = ch.streamId in favoriteIds,
-                                nowMs = nowMs,
-                                onClick = { onSelectChannel(ch) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clickable(onClick = onDismiss)
-        )
-    }
-}
-
-@Composable
-private fun DrawerCompactTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (selected) Color.White else SintoniaColors.SurfaceElevated,
-        modifier = Modifier.clickable(onClick = onClick)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) Color.Black else SintoniaColors.TextSecondary,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
-    }
-}
-
-@Composable
-private fun DrawerCategoryRow(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val bg = when {
-        focused -> Color.White
-        selected -> Color.White.copy(alpha = 0.16f)
-        else -> Color.Transparent
-    }
-    val fg = when {
-        focused -> Color.Black
-        selected -> Color.White
-        else -> SintoniaColors.TextSecondary
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun DrawerChannelRow(
-    channel: ChannelEntity,
-    program: ProgramEntity?,
-    isSelected: Boolean,
-    isFavorite: Boolean,
-    nowMs: Long,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val bg = when {
-        focused -> Color.White
-        isSelected -> Color.White.copy(alpha = 0.16f)
-        else -> SintoniaColors.SurfaceElevated.copy(alpha = 0.7f)
-    }
-    val titleColor = if (focused) Color.Black else Color.White
-    val subColor = if (focused) Color.Black.copy(alpha = 0.72f) else SintoniaColors.TextSecondary
-    val progress = program?.let {
-        val total = (it.endEpochMs - it.startEpochMs).coerceAtLeast(1L)
-        ((nowMs - it.startEpochMs).toFloat() / total).coerceIn(0f, 1f)
-    }
-    val logoReq = remember(channel.logoUrl) {
-        if (channel.logoUrl.isNotBlank()) SintoniaImages.logo(context, channel.logoUrl) else null
-    }
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .then(
-                if (isSelected && !focused) Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                else Modifier
-            )
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
-    ) {
-        Text(
-            text = channel.channelNumber.toString(),
-            style = MaterialTheme.typography.labelLarge,
-            color = if (focused) Color.Black else SintoniaColors.TextSecondary,
-            modifier = Modifier.width(34.dp)
-        )
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (focused) Color.Black.copy(alpha = 0.08f) else SintoniaColors.SurfaceHighlight)
-        ) {
-            if (logoReq != null) {
-                AsyncImage(
-                    model = logoReq,
-                    contentDescription = channel.name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(3.dp)
-                )
-            } else {
-                Icon(Icons.Rounded.LiveTv, contentDescription = null, tint = subColor, modifier = Modifier.size(18.dp))
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = channel.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (program != null) {
-                Text(
-                    text = program.title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = subColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (progress != null) {
-                    Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        color = if (focused) Color.Black else Color.White,
-                        trackColor = if (focused) Color.Black.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.2f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                    )
-                }
-            }
-        }
-        if (isFavorite) {
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                imageVector = Icons.Rounded.Favorite,
-                contentDescription = null,
-                tint = SintoniaColors.LiveRed,
-                modifier = Modifier.size(15.dp)
-            )
-        }
     }
 }
 

@@ -73,7 +73,9 @@ internal class LiveRowActions(
     /** Held OK or long touch; the program is null on the channel cell. */
     val onOptions: (GroupedChannel, ProgramEntity?) -> Unit,
     /** TV: Left on the channel cell goes back to the categories. */
-    val onLeaveLeft: () -> Unit
+    val onLeaveLeft: () -> Unit,
+    /** TV: the cursor moved; the program is null on the channel cell. */
+    val onFocus: (GroupedChannel, ProgramEntity?) -> Unit = { _, _ -> }
 )
 
 private val RowHeight = 68.dp
@@ -99,7 +101,11 @@ internal fun LiveChannelList(
     isPortrait: Boolean,
     listState: LazyListState,
     actions: LiveRowActions,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Lets the video behind the list show through. */
+    translucent: Boolean = false,
+    /** Row whose channel cell can be given the cursor from outside, by its key. */
+    focusTarget: Pair<String, FocusRequester>? = null
 ) {
     // Row that holds the TV cursor: the other rows go back to "now"
     var activeRow by remember { mutableStateOf<String?>(null) }
@@ -158,7 +164,9 @@ internal fun LiveChannelList(
                     anotherRowActive = activeRow != null && activeRow != group.canonicalKey,
                     onFocused = { activeRow = group.canonicalKey },
                     onNearEnd = { guides.ensure(epgId, more = true) },
-                    actions = actions
+                    actions = actions,
+                    cellAlpha = if (translucent) 0.74f else 1f,
+                    externalFocus = focusTarget?.takeIf { it.first == group.canonicalKey }?.second
                 )
             }
         }
@@ -181,10 +189,13 @@ private fun LiveChannelRow(
     anotherRowActive: Boolean,
     onFocused: () -> Unit,
     onNearEnd: () -> Unit,
-    actions: LiveRowActions
+    actions: LiveRowActions,
+    cellAlpha: Float,
+    externalFocus: FocusRequester?
 ) {
     val channel = group.primary
-    val channelFocus = remember { FocusRequester() }
+    val ownFocus = remember { FocusRequester() }
+    val channelFocus = externalFocus ?: ownFocus
     val programState = rememberLazyListState()
     var programsFocused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -205,10 +216,11 @@ private fun LiveChannelRow(
             onClick = { actions.onPlay(channel) },
             onLongClick = { actions.onOptions(group, null) },
             shape = CellShape,
-            containerColor = ChannelColor,
+            containerColor = ChannelColor.copy(alpha = cellAlpha),
             zoomOnFocus = false,
             onFocused = {
                 onFocused()
+                actions.onFocus(group, null)
                 scope.launch {
                     // A frame later: removing the program that just lost the cursor in the same
                     // pass as the focus change sends the cursor to the first row
@@ -255,9 +267,13 @@ private fun LiveChannelRow(
                         else actions.onRemind(channel, program)
                     },
                     onLongClick = { actions.onOptions(group, program) },
-                    onFocused = onFocused,
+                    onFocused = {
+                        onFocused()
+                        actions.onFocus(group, program)
+                    },
                     shape = CellShape,
-                    containerColor = if (program != null && program.startEpochMs <= nowMs) OnAirColor else LaterColor,
+                    containerColor = (if (program != null && program.startEpochMs <= nowMs) OnAirColor else LaterColor)
+                        .copy(alpha = cellAlpha),
                     zoomOnFocus = false,
                     modifier = Modifier
                         .width(programWidth)

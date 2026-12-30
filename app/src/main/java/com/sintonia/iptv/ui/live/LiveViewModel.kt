@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.sintonia.iptv.data.local.CategoryEntity
 import com.sintonia.iptv.data.local.ChannelEntity
 import com.sintonia.iptv.data.local.ContentType
+import com.sintonia.iptv.data.local.EpgReminderEntity
 import com.sintonia.iptv.data.local.ProgramEntity
 import com.sintonia.iptv.data.prefs.AppPreferences
 import com.sintonia.iptv.data.repository.CatalogRepository
@@ -94,16 +95,20 @@ class LiveViewModel @Inject constructor(
         )
     }
 
-    /** (channel stream id, program start) of every reminder still to come. */
-    val reminderKeys: StateFlow<Set<Pair<Long, Long>>> = preferences.settings
+    /** Every reminder still to come. */
+    val reminders: StateFlow<List<EpgReminderEntity>> = preferences.settings
         .map { it.activeProviderId }
         .distinctUntilChanged()
         .flatMapLatest {
             val provider = providerRepository.getActiveProvider()
-            if (provider == null) flowOf(emptySet())
+            if (provider == null) flowOf(emptyList())
             else reminderScheduler.observeUpcoming(provider.id)
-                .map { list -> list.map { it.channelStreamId to it.startEpochMs }.toSet() }
         }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    /** (channel stream id, program start) of every reminder still to come. */
+    val reminderKeys: StateFlow<Set<Pair<Long, Long>>> = reminders
+        .map { list -> list.map { it.channelStreamId to it.startEpochMs }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptySet())
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
@@ -244,6 +249,38 @@ class LiveViewModel @Inject constructor(
 
     fun selectCategory(categoryId: String?) {
         selectedCategory.value = categoryId
+    }
+
+    /** The category last asked for, which [uiState] may still be loading. */
+    val requestedCategory: String? get() = selectedCategory.value
+
+    private var guideOpened = false
+
+    /** The first time the player opens the guide it starts on the playing channel's category. */
+    fun openGuide(categoryId: String?) {
+        if (guideOpened) return
+        guideOpened = true
+        selectCategory(categoryId)
+    }
+
+    fun cancelReminder(reminderId: Long) {
+        viewModelScope.launch { reminderScheduler.cancelReminder(reminderId) }
+    }
+
+    /** What already aired on a catch-up channel and can still be replayed, newest first. */
+    suspend fun pastPrograms(channel: ChannelEntity): List<ProgramEntity> {
+        val provider = providerRepository.getActiveProvider() ?: return emptyList()
+        val now = System.currentTimeMillis()
+        val from = now - channel.catchupDays.coerceAtLeast(1) * 24L * 3_600_000L
+        return epgRepository.getProgramsInRange(
+            providerId = provider.id,
+            epgIds = listOf(channel.epgChannelId),
+            fromEpochMs = from,
+            toEpochMs = now,
+            epgOffsetHours = preferences.settings.first().epgOffsetHours
+        )[channel.epgChannelId].orEmpty()
+            .filter { it.endEpochMs <= now && it.startEpochMs >= from }
+            .sortedByDescending { it.startEpochMs }
     }
 
     fun isChannelLocked(channel: ChannelEntity): Boolean {

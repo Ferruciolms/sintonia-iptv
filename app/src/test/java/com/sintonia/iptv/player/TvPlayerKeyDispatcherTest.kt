@@ -10,7 +10,7 @@ class TvPlayerKeyDispatcherTest {
 
     private fun closedLiveState() = PlayerKeyOverlayState(
         controlsVisible = false,
-        showChannelDrawer = false,
+        showGuide = false,
         showTrackDialog = false,
         showSpeedDialog = false,
         showVariantDialog = false,
@@ -128,11 +128,11 @@ class TvPlayerKeyDispatcherTest {
     }
 
     @Test
-    fun `when menu or drawer or dialogs are open dpad and OK pass through for navigation`() {
+    fun `when menu or guide or dialogs are open dpad and OK pass through for navigation`() {
         val dispatcher = TvPlayerKeyDispatcher()
         val openStates = listOf(
             closedLiveState().copy(controlsVisible = true),
-            closedLiveState().copy(showChannelDrawer = true),
+            closedLiveState().copy(showGuide = true),
             closedLiveState().copy(showTrackDialog = true),
             closedLiveState().copy(showSpeedDialog = true),
             closedLiveState().copy(showVariantDialog = true)
@@ -225,6 +225,21 @@ class TvPlayerKeyDispatcherTest {
             PlayerKeyAction.ConsumeOnly,
             dispatcher.onKeyEvent(KeyEvent.KEYCODE_DPAD_UP, isKeyDown = true, isKeyUp = false, repeatCount = 0, state = locked)
         )
+    }
+
+    @Test
+    fun `menu button shows and hides the guide once per press`() {
+        val dispatcher = TvPlayerKeyDispatcher()
+        fun press(state: PlayerKeyOverlayState, repeat: Int = 0, up: Boolean = false) =
+            dispatcher.onKeyEvent(KeyEvent.KEYCODE_MENU, isKeyDown = !up, isKeyUp = up, repeatCount = repeat, state = state)
+
+        assertEquals(PlayerKeyAction.ToggleGuide, press(closedLiveState()))
+        assertEquals(PlayerKeyAction.ConsumeOnly, press(closedLiveState(), repeat = 1))
+        assertEquals(PlayerKeyAction.ConsumeOnly, press(closedLiveState(), up = true))
+        assertEquals(PlayerKeyAction.ToggleGuide, press(closedLiveState().copy(showGuide = true)))
+        press(closedLiveState(), up = true)
+        // Movies and episodes have no guide
+        assertEquals(PlayerKeyAction.PassThrough, press(closedVodState()))
     }
 
     @Test

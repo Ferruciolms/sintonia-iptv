@@ -11,26 +11,25 @@ Toda alteração de UI, navegação, diálogo, overlay ou fluxo interativo **DEV
    - Usar `MobileCategoryDropdown` para preservar área útil.
 2. **Celular Horizontal (Landscape — touch)**
    - Rail lateral compacto (`PhoneLandscapeTouchRail`) com `WindowInsets.safeDrawing`.
-   - Evitar sidebars fixas largas em telas de toque quando comprimem o conteúdo (ex.: guia EPG).
+   - Evitar sidebars fixas largas em telas de toque quando comprimem o conteúdo (ex.: grade do guia).
 3. **Android TV / Fire TV Stick (10-foot — D-pad)**
    - **Nunca** deixar um componente só no modo mobile e esquecer o espelho da TV (ou vice-versa).
    - Componentes espelhados que exigem checagem dupla:
      - `LiveScreen.kt`: `LiveChannelList` é a mesma nas 3 visões; o que muda é a moldura (`CategorySidebar` na TV e no celular deitado, `MobileCategoryDropdown` em pé). Ações do canal ficam no `ChannelOptionsDialog` (segurar OK ou toque longo).
-     - `EpgGridScreen.kt`: rolagem contínua touch **e** navegação D-pad nas pílulas/grade.
+     - O Guia do player é a própria `LiveScreen` (parâmetro `playerGuide`), translúcida sobre o vídeo; não há tela de guia separada no menu.
      - `SintoniaNavHost.kt`: overlays globais (ex.: `EpgReminderBannerHost`, `UpdateDialog`) **precisam** receber foco automaticamente na TV (`FocusRequester`) e aceitar `BackHandler` para dispensar.
 
 ## 1.5. Regra de Alcance Global (Onde mais isso aparece?)
-Ao implementar ou corrigir qualquer ação sobre um dado/entidade (ex.: excluir do histórico, favoritar, bloquear canal, vincular EPG, lembrar programa):
+Ao implementar ou corrigir qualquer ação sobre um dado/entidade (ex.: excluir do histórico, favoritar, bloquear canal, lembrar programa):
 - **Nunca** altere apenas a tela citada no print/pedido sem antes **buscar em todo o repositório** todos os outros lugares onde aquele mesmo dado é exibido ou acionado:
   - `HomeScreen.kt` (*Continuar assistindo*, *Seus canais*, etc.)
   - `LiveScreen.kt` (linhas de canal e `ChannelOptionsDialog`)
   - `MoviesScreen.kt` e `SeriesScreen.kt`
   - `FavoritesScreen.kt` (**Biblioteca** — abas Favoritos, Assistir mais tarde, Coleções, Histórico)
   - `SearchScreen.kt`
-  - `EpgGridScreen.kt`
-  - `PlayerScreen.kt` (zapping / drawer)
+  - `PlayerScreen.kt` (zapping / guia sobre o vídeo)
 - Se a mesma ação fizer sentido nessas outras telas (ex.: remover um item individual do histórico também na **Biblioteca** ou via **segurar OK / long-press**), aplique de forma consistente ou avise o usuário explicitamente antes de finalizar.
-- **Vale também para carregamento de dados e desempenho:** ao corrigir como uma lista é carregada (limite, paginação, filtro, ordenação, consulta pesada), procure **todas** as telas e ViewModels que carregam a mesma entidade e corrija ou avise. Para canais: `LiveViewModel`, `EpgViewModel`, `PlayerViewModel`, `HomeScreen.kt`, `FavoritesScreen.kt` e `SearchScreen.kt`.
+- **Vale também para carregamento de dados e desempenho:** ao corrigir como uma lista é carregada (limite, paginação, filtro, ordenação, consulta pesada), procure **todas** as telas e ViewModels que carregam a mesma entidade e corrija ou avise. Para canais: `LiveViewModel`, `PlayerViewModel`, `HomeScreen.kt`, `FavoritesScreen.kt` e `SearchScreen.kt`.
 - **Nenhuma lista cortada em silêncio:** onde o usuário navega por "Todos os canais", todos precisam estar acessíveis. Para poupar memória, carregue os detalhes (ex.: programação do EPG) por blocos conforme a rolagem, em vez de limitar a lista.
 
 ## 2. Ergonomia D-pad (Fire Stick / Android TV)

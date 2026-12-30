@@ -7,7 +7,7 @@ import android.view.KeyEvent
  */
 data class PlayerKeyOverlayState(
     val controlsVisible: Boolean,
-    val showChannelDrawer: Boolean,
+    val showGuide: Boolean,
     val showTrackDialog: Boolean,
     val showSpeedDialog: Boolean,
     val showVariantDialog: Boolean,
@@ -16,10 +16,10 @@ data class PlayerKeyOverlayState(
     val isVod: Boolean
 ) {
     /**
-     * True whenever any interactive player menu, channel selector drawer, or option dialog is open.
+     * True whenever any interactive player menu, guide, or option dialog is open.
      */
     val isMenuOpen: Boolean
-        get() = controlsVisible || showChannelDrawer || showTrackDialog || showSpeedDialog || showVariantDialog
+        get() = controlsVisible || showGuide || showTrackDialog || showSpeedDialog || showVariantDialog
 }
 
 /**
@@ -47,6 +47,9 @@ sealed interface PlayerKeyAction {
     /** Dedicated hardware media play/pause key. */
     data object ToggleMediaPlayPause : PlayerKeyAction
 
+    /** The remote's menu or guide button: show or hide the guide over the video. */
+    data object ToggleGuide : PlayerKeyAction
+
     /** Numeric keypad direct channel entry (0..9). */
     data class NumberDigit(val digit: Int) : PlayerKeyAction
 
@@ -69,7 +72,7 @@ sealed interface PlayerKeyAction {
  *     and playback is never paused.
  * - When `isMenuOpen`:
  *   - D-pad directions and subsequent `OK` presses pass through to navigate and confirm options inside
- *     the open menu, drawer, or dialog.
+ *     the open menu, guide, or dialog.
  */
 class TvPlayerKeyDispatcher {
 
@@ -113,18 +116,25 @@ class TvPlayerKeyDispatcher {
             return PlayerKeyAction.ConsumeOnly
         }
 
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_GUIDE) {
+            if (!state.hasActiveChannel) return PlayerKeyAction.PassThrough
+            if (repeatCount > 0) return PlayerKeyAction.ConsumeOnly
+            suppressedKeyCodeUntilKeyUp = keyCode
+            return PlayerKeyAction.ToggleGuide
+        }
+
         // Dedicated hardware media & channel keys
         when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> return PlayerKeyAction.ToggleMediaPlayPause
             KeyEvent.KEYCODE_CHANNEL_UP -> {
-                return if (!state.showChannelDrawer && state.hasActiveChannel) {
+                return if (!state.showGuide && state.hasActiveChannel) {
                     PlayerKeyAction.ZapChannel(1)
                 } else {
                     PlayerKeyAction.PassThrough
                 }
             }
             KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                return if (!state.showChannelDrawer && state.hasActiveChannel) {
+                return if (!state.showGuide && state.hasActiveChannel) {
                     PlayerKeyAction.ZapChannel(-1)
                 } else {
                     PlayerKeyAction.PassThrough

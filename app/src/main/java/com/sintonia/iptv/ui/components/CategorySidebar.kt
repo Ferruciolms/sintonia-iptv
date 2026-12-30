@@ -79,6 +79,7 @@ fun CategorySidebar(
     onSelect: (String?) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    containerColor: Color = Color(0xFF08080B),
     /** Bump to move the TV cursor to the selected category (first Back press). */
     focusSelectedRequest: Int = 0
 ) {
@@ -98,7 +99,7 @@ fun CategorySidebar(
         modifier = modifier
             .width(if (compact) 184.dp else 228.dp)
             .fillMaxHeight()
-            .background(Color(0xFF08080B))
+            .background(containerColor)
             .padding(top = if (compact) 10.dp else 18.dp, bottom = 10.dp)
     ) {
         Text(

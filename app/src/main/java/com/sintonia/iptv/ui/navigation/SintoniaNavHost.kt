@@ -30,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
@@ -111,7 +110,6 @@ import com.sintonia.iptv.sync.lan.LanSyncManager
 import com.sintonia.iptv.ui.components.LocalTvFocusMemory
 import com.sintonia.iptv.ui.components.TvFocusMemory
 import com.sintonia.iptv.ui.components.UpdateDialog
-import com.sintonia.iptv.ui.epg.EpgGridScreen
 import com.sintonia.iptv.ui.favorites.FavoritesScreen
 import com.sintonia.iptv.ui.home.HomeScreen
 import com.sintonia.iptv.ui.live.LiveScreen
@@ -151,7 +149,6 @@ enum class TopDestination(
 ) {
     HOME("home", "Início", Icons.Rounded.Home, true),
     LIVE("live", "Ao vivo", Icons.Rounded.LiveTv, true),
-    EPG("epg", "Guia", Icons.Rounded.CalendarMonth, true),
     MOVIES("movies", "Filmes", Icons.Rounded.Movie, true),
     SERIES("series", "Séries", Icons.Rounded.Tv, true),
     SEARCH("search", "Busca", Icons.Rounded.Search, false),
@@ -472,17 +469,6 @@ fun SintoniaAppShell(
                 TopScreen(entry) {
                     LiveScreen(
                         onPlayChannel = { navController.navigate(Routes.playerLive(it)) },
-                        onPlayCatchup = { chId, startMs, durMin, title ->
-                            navController.navigate(Routes.playerCatchup(chId, startMs, durMin, title))
-                        }
-                    )
-                }
-            }
-
-            composable(TopDestination.EPG.route) { entry ->
-                TopScreen(entry) {
-                    EpgGridScreen(
-                        onPlayLive = { navController.navigate(Routes.playerLive(it)) },
                         onPlayCatchup = { chId, startMs, durMin, title ->
                             navController.navigate(Routes.playerCatchup(chId, startMs, durMin, title))
                         }

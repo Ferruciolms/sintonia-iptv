@@ -2,7 +2,6 @@ package com.sintonia.iptv.player
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.sintonia.iptv.data.local.CategoryEntity
 import com.sintonia.iptv.data.local.ChannelEntity
 import com.sintonia.iptv.data.local.ContentType
 import com.sintonia.iptv.data.local.EpisodeEntity
@@ -40,12 +39,6 @@ enum class AspectMode(val label: String) {
     ZOOM("Zoom")
 }
 
-object DrawerSpecialFilter {
-    const val ALL = "__ALL__"
-    const val FAVORITES = "__FAVORITES__"
-    const val RECENTS = "__RECENTS__"
-}
-
 data class PlayerUiState(
     val stream: PlayableStream? = null,
     val isLoading: Boolean = true,
@@ -55,11 +48,8 @@ data class PlayerUiState(
     val retryNonce: Int = 0,
     val bufferProfile: BufferProfile = BufferProfile.BALANCED,
     val activeStreamFormat: String = "ts",
-    val liveCategories: List<CategoryEntity> = emptyList(),
     val channels: List<ChannelEntity> = emptyList(),
     val favoriteChannelIds: Set<Long> = emptySet(),
-    val recentChannelIds: List<Long> = emptyList(),
-    val currentPrograms: Map<String, ProgramEntity> = emptyMap(),
     val currentChannel: ChannelEntity? = null,
     val channelVariants: List<ChannelVariant> = emptyList(),
     val previousChannelId: Long? = null,
@@ -85,12 +75,12 @@ class PlayerViewModel @Inject constructor(
     private val syncRepository: SyncRepository,
     private val preferences: AppPreferences,
     private val parentalLockManager: ParentalLockManager,
-    zapPlaylist: ZapPlaylist,
+    private val zapPlaylist: ZapPlaylist,
     val playerFactory: PlayerFactory
 ) : ViewModel() {
 
     /** The list this player was opened from; empty means every channel. */
-    private val zapIds: List<Long> = zapPlaylist.take()
+    private var zapIds: List<Long> = zapPlaylist.take()
 
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
@@ -129,16 +119,12 @@ class PlayerViewModel @Inject constructor(
     private var hasTriedFormatFallback = false
     private val failedVariantIds = mutableSetOf<Long>()
 
-    // Cached live directory so channel zapping (CH+/CH-, drawer, digits) NEVER reloads 10k channels from SQLite!
+    // Cached live directory so channel zapping (CH+/CH-, digits) NEVER reloads 10k channels from SQLite!
     private var cachedLiveKey: Pair<Long, Long>? = null
     private var cachedLiveChannels: List<ChannelEntity> = emptyList()
     private var cachedLiveChannelsById: Map<Long, ChannelEntity> = emptyMap()
     private var cachedLiveChannelsByCategory: Map<String, List<ChannelEntity>> = emptyMap()
-    private var cachedLiveCategories: List<CategoryEntity> = emptyList()
     private var cachedFavoriteIds: Set<Long> = emptySet()
-    private var cachedRecentIds: List<Long> = emptyList()
-    private var cachedPrograms: Map<String, ProgramEntity> = emptyMap()
-    private var cachedProgramsAtMs: Long = 0L
 
     fun loadTarget(
         contentType: String,
@@ -214,7 +200,7 @@ class PlayerViewModel @Inject constructor(
                         .observeIsFavorite(provider.id, ContentType.LIVE, channel.streamId, profileId)
                         .first()
                     val canTimeshift = provider.type == ProviderType.XTREAM && channel.hasCatchup
-                    // Start the video first: the channel list behind zapping and the drawer can be
+                    // Start the video first: the channel list behind zapping can be
                     // thousands of rows and is only read after the player already has its stream.
                     _uiState.update {
                         it.copy(
@@ -236,7 +222,7 @@ class PlayerViewModel @Inject constructor(
                     }
                     loadChannelEpg(provider, channel)
 
-                    val directory = loadLiveDirectory(provider, profileId, settings.epgOffsetHours)
+                    val directory = loadLiveDirectory(provider, profileId)
                     val variants = withContext(Dispatchers.Default) {
                         val sameCat = if (channel.categoryId.isNotBlank()) {
                             cachedLiveChannelsByCategory[channel.categoryId].orEmpty()
@@ -245,11 +231,8 @@ class PlayerViewModel @Inject constructor(
                     }
                     _uiState.update {
                         it.copy(
-                            liveCategories = directory.categories,
                             channels = directory.channels,
                             favoriteChannelIds = directory.favIds,
-                            recentChannelIds = directory.recentIds,
-                            currentPrograms = directory.programs,
                             channelVariants = variants
                         )
                     }
@@ -319,57 +302,25 @@ class PlayerViewModel @Inject constructor(
     }
 
     /** Read once per provider and profile, then reused by every zap. */
-    private suspend fun loadLiveDirectory(
-        provider: ProviderEntity,
-        profileId: Long,
-        epgOffsetHours: Int
-    ): LiveDirectory = withContext(Dispatchers.IO) {
-        val cacheKey = provider.id to profileId
-        val nowMs = System.currentTimeMillis()
-        suspend fun currentPrograms() = epgRepository.observeCurrentProgramsMap(
-            providerId = provider.id,
-            nowEpochMs = nowMs,
-            epgOffsetHours = epgOffsetHours
-        ).first()
+    private suspend fun loadLiveDirectory(provider: ProviderEntity, profileId: Long): LiveDirectory =
+        withContext(Dispatchers.IO) {
+            val cacheKey = provider.id to profileId
+            if (cachedLiveKey != cacheKey || cachedLiveChannels.isEmpty()) {
+                val hiddenCats = curationRepository.observeHiddenCategoryIds(provider.id, profileId, ContentType.LIVE).first()
+                val visibleChannels = catalogRepository.getChannels(provider.id).filter { it.categoryId !in hiddenCats }
+                val favIds = userStateRepository.observeFavorites(provider.id, profileId).first()
+                    .filter { it.contentType == ContentType.LIVE }
+                    .map { it.contentId }
+                    .toSet()
 
-        if (cachedLiveKey == cacheKey && cachedLiveChannels.isNotEmpty()) {
-            if (nowMs - cachedProgramsAtMs >= 60_000L) {
-                cachedPrograms = currentPrograms()
-                cachedProgramsAtMs = nowMs
+                cachedLiveKey = cacheKey
+                cachedLiveChannels = visibleChannels
+                cachedLiveChannelsById = visibleChannels.associateBy { it.streamId }
+                cachedLiveChannelsByCategory = visibleChannels.groupBy { it.categoryId }
+                cachedFavoriteIds = favIds
             }
-        } else {
-            val hiddenCats = curationRepository.observeHiddenCategoryIds(provider.id, profileId, ContentType.LIVE).first()
-            val visibleChannels = catalogRepository.getChannels(provider.id).filter { it.categoryId !in hiddenCats }
-            val categories = curationRepository.observeVisibleCategories(provider.id, profileId, ContentType.LIVE).first()
-            val favIds = userStateRepository.observeFavorites(provider.id, profileId).first()
-                .filter { it.contentType == ContentType.LIVE }
-                .map { it.contentId }
-                .toSet()
-            val recentIds = userStateRepository.observeHistory(provider.id, profileId).first()
-                .filter { it.contentType == ContentType.LIVE && it.contentId !in favIds }
-                .map { it.contentId }
-                .distinct()
-                .take(30)
-            val programs = currentPrograms()
-
-            cachedLiveKey = cacheKey
-            cachedLiveChannels = visibleChannels
-            cachedLiveChannelsById = visibleChannels.associateBy { it.streamId }
-            cachedLiveChannelsByCategory = visibleChannels.groupBy { it.categoryId }
-            cachedLiveCategories = categories
-            cachedFavoriteIds = favIds
-            cachedRecentIds = recentIds
-            cachedPrograms = programs
-            cachedProgramsAtMs = nowMs
+            LiveDirectory(channels = cachedLiveChannels, favIds = cachedFavoriteIds)
         }
-        LiveDirectory(
-            channels = cachedLiveChannels,
-            categories = cachedLiveCategories,
-            favIds = cachedFavoriteIds,
-            recentIds = cachedRecentIds,
-            programs = cachedPrograms
-        )
-    }
 
     private suspend fun buildAlternative(provider: ProviderEntity, channel: ChannelEntity): PlayableStream? {
         val profileId = preferences.settings.first().activeProfileId
@@ -677,6 +628,27 @@ class PlayerViewModel @Inject constructor(
         loadTarget(ContentType.LIVE, channel.streamId)
     }
 
+    /** A channel picked in the guide: zapping now stays in the list shown there. */
+    fun selectFromGuide(channelId: Long) {
+        zapIds = zapPlaylist.take()
+        val current = _uiState.value.currentChannel
+        if (current?.streamId == channelId && !_uiState.value.isInTimeshift) return
+        _uiState.update { it.copy(previousChannelId = current?.streamId) }
+        loadTarget(ContentType.LIVE, channelId)
+    }
+
+    /** A program picked in the guide to be replayed from its start. */
+    fun replayFromGuide(channelId: Long, startMs: Long, durationMin: Int, title: String) {
+        zapIds = zapPlaylist.take()
+        loadTarget(
+            contentType = ContentType.LIVE,
+            contentId = channelId,
+            catchupStartMs = startMs,
+            catchupDurationMin = durationMin,
+            catchupTitle = title
+        )
+    }
+
     fun onNumberDigit(digit: Int) {
         if (_uiState.value.currentChannel == null) return
         val nextBuf = (_uiState.value.channelDigitsBuffer + digit.toString()).takeLast(4)
@@ -771,9 +743,6 @@ class PlayerViewModel @Inject constructor(
 
     private data class LiveDirectory(
         val channels: List<ChannelEntity>,
-        val categories: List<CategoryEntity>,
-        val favIds: Set<Long>,
-        val recentIds: List<Long>,
-        val programs: Map<String, ProgramEntity>
+        val favIds: Set<Long>
     )
 }

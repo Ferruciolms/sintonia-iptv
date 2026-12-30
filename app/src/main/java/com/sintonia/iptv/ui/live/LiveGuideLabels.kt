@@ -35,6 +35,16 @@ internal fun liveProgramLabel(program: ProgramEntity, isNext: Boolean, nowMs: Lo
     }
 }
 
+/** When an already aired program started, for the catch-up list. */
+internal fun pastProgramTime(program: ProgramEntity, nowMs: Long): String {
+    val day = when (calendarDaysBetween(program.startEpochMs, nowMs)) {
+        0 -> "Hoje"
+        1 -> "Ontem"
+        else -> SimpleDateFormat("dd/MM", Locale("pt", "BR")).format(Date(program.startEpochMs))
+    }
+    return "$day ${Formatters.formatTime(program.startEpochMs)}"
+}
+
 private fun calendarDaysBetween(fromMs: Long, toMs: Long): Int {
     fun noon(ms: Long) = Calendar.getInstance().apply {
         timeInMillis = ms

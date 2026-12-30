@@ -33,7 +33,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
@@ -115,7 +114,6 @@ internal val TvSidebarDestinations = listOf(
     TopDestination.SEARCH,
     TopDestination.HOME,
     TopDestination.LIVE,
-    TopDestination.EPG,
     TopDestination.MOVIES,
     TopDestination.SERIES,
     TopDestination.FAVORITES,
@@ -126,7 +124,6 @@ private fun TopDestination.tvSidebarLabel(): String = when (this) {
     TopDestination.SEARCH -> "Pesquisar"
     TopDestination.HOME -> "Início"
     TopDestination.LIVE -> "TV"
-    TopDestination.EPG -> "Guia"
     TopDestination.MOVIES -> "Filmes"
     TopDestination.SERIES -> "Séries"
     TopDestination.FAVORITES -> "Minha lista"
@@ -137,7 +134,6 @@ private fun TopDestination.tvSidebarIcon(highlighted: Boolean): ImageVector = wh
     TopDestination.SEARCH -> Icons.Rounded.Search
     TopDestination.HOME -> Icons.Rounded.Home
     TopDestination.LIVE -> Icons.Rounded.LiveTv
-    TopDestination.EPG -> Icons.Rounded.CalendarMonth
     TopDestination.MOVIES -> Icons.Rounded.Movie
     TopDestination.SERIES -> Icons.Rounded.VideoLibrary
     TopDestination.FAVORITES -> if (highlighted) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder

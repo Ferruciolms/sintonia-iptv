@@ -9,8 +9,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +41,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -65,11 +72,15 @@ private data class OptionsTarget(val group: GroupedChannel, val program: Program
 /**
  * Live TV as a flow to the right: categories, then one row per channel with its guide going on
  * (now, next, later). Holding OK, or a long touch, opens the channel options.
+ *
+ * With [playerGuide] the same thing is the guide of the player: translucent, with the details of
+ * what the cursor is on above it, and Back closes it.
  */
 @Composable
 fun LiveScreen(
     onPlayChannel: (Long) -> Unit,
     onPlayCatchup: (channelId: Long, startMs: Long, durationMin: Int, title: String) -> Unit,
+    playerGuide: PlayerGuide? = null,
     viewModel: LiveViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -80,8 +91,10 @@ fun LiveScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
+    // Guide over the player: opens with the cursor on the playing channel
+    var positioned by remember { mutableStateOf(playerGuide == null) }
     OnValueChanged("${state.selectedCategoryId}") {
-        listState.scrollToItem(0)
+        if (positioned) listState.scrollToItem(0)
     }
 
     // Redraws the rows every minute so "now" follows the clock
@@ -92,6 +105,9 @@ fun LiveScreen(
         }
     }
 
+    // Registered first, so the Back steps inside the guide run before closing it
+    if (playerGuide != null) BackHandler(onBack = playerGuide.onClose)
+
     // TV: Back goes from the programs to the channel (handled by the row), then to the
     // categories, and the next one opens the sidebar
     var contentHasFocus by remember { mutableStateOf(false) }
@@ -99,6 +115,44 @@ fun LiveScreen(
     BackHandler(enabled = isTv && contentHasFocus) { categoryFocusRequest++ }
 
     var options by remember { mutableStateOf<OptionsTarget?>(null) }
+    var pastChannel by remember { mutableStateOf<ChannelEntity?>(null) }
+    var showReminders by remember { mutableStateOf(false) }
+
+    var guideFocus by remember { mutableStateOf<GuideFocus?>(null) }
+    val playingFocus = remember { FocusRequester() }
+    var playingKey by remember { mutableStateOf<String?>(null) }
+    if (playerGuide != null) {
+        var triedOwnCategory by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { viewModel.openGuide(playerGuide.categoryId) }
+        LaunchedEffect(state.isLoading, state.selectedCategoryId, state.groupedChannels) {
+            if (positioned || state.isLoading || state.selectedCategoryId != viewModel.requestedCategory) {
+                return@LaunchedEffect
+            }
+            val index = state.groupedChannels.indexOfFirst { group ->
+                group.variants.any { it.channel.streamId == playerGuide.channelId }
+            }
+            if (index < 0 && !triedOwnCategory && state.selectedCategoryId != playerGuide.categoryId) {
+                // Another category was left open and it does not have this channel
+                triedOwnCategory = true
+                viewModel.selectCategory(playerGuide.categoryId)
+                return@LaunchedEffect
+            }
+            val group = state.groupedChannels.getOrNull(index.coerceAtLeast(0))
+            if (group == null) {
+                categoryFocusRequest++
+            } else {
+                playingKey = group.canonicalKey
+                guideFocus = GuideFocus(group, null)
+                // One row of context above
+                listState.scrollToItem((index - 1).coerceAtLeast(0))
+                if (isTv) {
+                    delay(60L)
+                    runCatching { playingFocus.requestFocus() }
+                }
+            }
+            positioned = true
+        }
+    }
 
     // An option can take the focused row off the list; put the cursor on a neighbour
     val focusMemory = LocalTvFocusMemory.current
@@ -149,7 +203,10 @@ fun LiveScreen(
         onPlay = ::play,
         onRemind = ::remind,
         onOptions = { group, program -> options = OptionsTarget(group, program) },
-        onLeaveLeft = { categoryFocusRequest++ }
+        onLeaveLeft = { categoryFocusRequest++ },
+        onFocus = { group, program ->
+            if (playerGuide != null) guideFocus = GuideFocus(group, program)
+        }
     )
 
     val content: @Composable () -> Unit = {
@@ -178,7 +235,9 @@ fun LiveScreen(
                     isPortrait = !isTv && !isPhoneLandscape,
                     listState = listState,
                     actions = actions,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    translucent = playerGuide != null,
+                    focusTarget = playingKey?.let { it to playingFocus }
                 )
             }
         }
@@ -235,14 +294,18 @@ fun LiveScreen(
         }
     }
 
-    if (isTv || isPhoneLandscape) {
+    val title = if (playerGuide == null) "TV ao vivo" else "Guia"
+    val background = if (playerGuide == null) SintoniaColors.Background else Color.Transparent
+
+    val body: @Composable () -> Unit = { if (isTv || isPhoneLandscape) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .background(SintoniaColors.Background)
+                .background(background)
         ) {
             CategorySidebar(
-                title = "TV ao vivo",
+                title = title,
+                containerColor = if (playerGuide == null) Color(0xFF08080B) else Color(0xBF08080B),
                 items = sidebarItems,
                 selectedId = state.selectedCategoryId,
                 onSelect = selectCategory,
@@ -266,10 +329,10 @@ fun LiveScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(SintoniaColors.Background)
+                .background(background)
         ) {
             MobileCategoryDropdown(
-                title = "TV ao vivo",
+                title = title,
                 items = sidebarItems,
                 selectedId = state.selectedCategoryId,
                 onSelect = selectCategory
@@ -277,6 +340,32 @@ fun LiveScreen(
             Box(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
                 content()
             }
+        }
+    } }
+
+    if (playerGuide == null) {
+        body()
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                // Darker behind the details at the top; the video stays visible behind all of it
+                .background(Brush.verticalGradient(0f to Color(0xCC000000), 0.25f to Color(0x73000000)))
+                // Touches do not reach the player behind
+                .pointerInput(Unit) { detectTapGestures { } }
+                .then(if (!isTv) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+        ) {
+            GuideHeader(
+                focus = { guideFocus },
+                guides = viewModel.guides,
+                isLocked = { viewModel.isChannelLocked(it.primary) },
+                nowMs = nowMs,
+                reminderCount = reminderKeys.size,
+                isTv = isTv,
+                onShowReminders = { showReminders = true },
+                onClose = playerGuide.onClose
+            )
+            Box(Modifier.weight(1f)) { body() }
         }
     }
 
@@ -329,13 +418,50 @@ fun LiveScreen(
                     }
                 )
             }
+            if (channel.hasCatchup && channel.epgChannelId.isNotBlank()) {
+                add(ChannelOption("Programas anteriores", Icons.Rounded.History) {
+                    requestProtected(viewModel.isChannelLocked(channel)) { pastChannel = channel }
+                })
+            }
         }
 
         ChannelOptionsDialog(
             title = target.group.displayName,
             subtitle = program?.title,
             options = choices,
-            onDismiss = { options = null }
+            onDismiss = { options = null },
+            // On a phone there is no header following the cursor, so the synopsis goes here
+            description = program?.description
+        )
+    }
+
+    pastChannel?.let { channel ->
+        var past by remember(channel.streamId) { mutableStateOf<List<ProgramEntity>?>(null) }
+        LaunchedEffect(channel.streamId) { past = viewModel.pastPrograms(channel) }
+        PastProgramsDialog(
+            channelName = channel.name,
+            programs = past,
+            nowMs = nowMs,
+            onReplay = { program ->
+                pastChannel = null
+                val minutes = ((program.endEpochMs - program.startEpochMs) / 60_000L).toInt().coerceAtLeast(1)
+                viewModel.prepareZapList()
+                onPlayCatchup(channel.streamId, program.startEpochMs, minutes, program.title)
+            },
+            onDismiss = { pastChannel = null }
+        )
+    }
+
+    if (showReminders) {
+        val reminders by viewModel.reminders.collectAsStateWithLifecycle()
+        RemindersDialog(
+            reminders = reminders,
+            onWatch = { channelId ->
+                showReminders = false
+                onPlayChannel(channelId)
+            },
+            onCancel = viewModel::cancelReminder,
+            onDismiss = { showReminders = false }
         )
     }
 
