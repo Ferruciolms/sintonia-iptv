@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -108,6 +107,7 @@ import com.sintonia.iptv.ui.components.SidebarCategoryItem
 import com.sintonia.iptv.ui.components.TvPrimaryButton
 import com.sintonia.iptv.ui.components.TvSecondaryButton
 import com.sintonia.iptv.ui.components.TvSelectableDialogRow
+import com.sintonia.iptv.ui.components.vodGridCells
 import com.sintonia.iptv.ui.theme.LocalIsTv
 import com.sintonia.iptv.ui.theme.SintoniaColors
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -401,7 +401,7 @@ fun MoviesScreen(
 
             // Compact Sort & Audio Filter Bar
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (isTv) 14.dp else 6.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = if (isTv) 8.dp else 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(VodSortOrder.entries) { order ->
@@ -444,7 +444,7 @@ fun MoviesScreen(
                 }
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Adaptive(minSize = 148.dp),
+                    columns = vodGridCells(isTv),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)

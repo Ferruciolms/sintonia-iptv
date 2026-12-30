@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1141,3 +1142,7 @@ fun OnValueChanged(key: String, action: suspend () -> Unit) {
         }
     }
 }
+
+/** TV shows 5 posters per row, so two whole rows fit on a 960x540 dp screen. */
+fun vodGridCells(isTv: Boolean): GridCells =
+    if (isTv) GridCells.Fixed(5) else GridCells.Adaptive(minSize = 148.dp)

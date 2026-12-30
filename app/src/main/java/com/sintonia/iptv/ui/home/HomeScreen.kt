@@ -354,7 +354,8 @@ fun HomeScreen(
                 playFocusRequester = heroPlayFocus,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(275.dp)
+                    // Leaves room for one whole poster row below on a 540 dp tall screen
+                    .height(240.dp)
             )
             if (state.feed.rows.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(40.dp), contentAlignment = Alignment.Center) {
@@ -521,6 +522,7 @@ private fun HomeMediaRow(
                     )
                 } else {
                     PosterCard(
+                        width = if (isTv) 112.dp else 152.dp,
                         title = item.title,
                         subtitle = item.subtitle,
                         posterUrl = item.imageUrl,
