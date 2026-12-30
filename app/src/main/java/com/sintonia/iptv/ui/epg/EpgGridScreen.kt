@@ -412,7 +412,10 @@ fun EpgGridScreen(
                                 nowMs = nowMs,
                                 showNowLine = showNowLine,
                                 nowFraction = nowFrac,
-                                onChannelClick = { onPlayLive(channel.streamId) },
+                                onChannelClick = {
+                                    viewModel.prepareZapList()
+                                    onPlayLive(channel.streamId)
+                                },
                                 onProgramFocused = { prog -> viewModel.focusProgram(channel, prog) },
                                 onProgramClick = { prog -> viewModel.selectProgram(channel, prog) }
                             )
@@ -433,6 +436,7 @@ fun EpgGridScreen(
             reminderFeedback = state.reminderFeedback,
             onWatchLive = {
                 viewModel.dismissProgram()
+                viewModel.prepareZapList()
                 onPlayLive(selected.channel.streamId)
             },
             onWatchCatchup = {

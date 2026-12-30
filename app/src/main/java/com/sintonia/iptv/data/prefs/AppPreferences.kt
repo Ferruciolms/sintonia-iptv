@@ -81,7 +81,6 @@ data class UserSettings(
     val liveStreamFormat: String = "ts",
     val userAgent: String = DEFAULT_USER_AGENT,
     val epgOffsetHours: Int = 0,
-    val livePreviewEnabled: Boolean = true,
     val lastChannelId: Long? = null,
     val launchLastChannel: Boolean = false,
     val bufferProfile: BufferProfile = BufferProfile.BALANCED,
@@ -114,7 +113,6 @@ class AppPreferences @Inject constructor(
         val LIVE_STREAM_FORMAT = stringPreferencesKey("live_stream_format")
         val USER_AGENT = stringPreferencesKey("user_agent")
         val EPG_OFFSET_HOURS = intPreferencesKey("epg_offset_hours")
-        val LIVE_PREVIEW_ENABLED = booleanPreferencesKey("live_preview_enabled")
         val LAST_CHANNEL_ID = longPreferencesKey("last_channel_id")
         val LAUNCH_LAST_CHANNEL = booleanPreferencesKey("launch_last_channel")
         val BUFFER_PROFILE = stringPreferencesKey("buffer_profile")
@@ -140,7 +138,6 @@ class AppPreferences @Inject constructor(
             liveStreamFormat = prefs[Keys.LIVE_STREAM_FORMAT] ?: "ts",
             userAgent = prefs[Keys.USER_AGENT] ?: UserSettings.DEFAULT_USER_AGENT,
             epgOffsetHours = prefs[Keys.EPG_OFFSET_HOURS] ?: 0,
-            livePreviewEnabled = prefs[Keys.LIVE_PREVIEW_ENABLED] ?: true,
             lastChannelId = prefs[Keys.LAST_CHANNEL_ID],
             launchLastChannel = prefs[Keys.LAUNCH_LAST_CHANNEL] ?: false,
             bufferProfile = BufferProfile.fromKey(prefs[Keys.BUFFER_PROFILE]),
@@ -203,10 +200,6 @@ class AppPreferences @Inject constructor(
 
     suspend fun setEpgOffsetHours(hours: Int) {
         context.dataStore.edit { it[Keys.EPG_OFFSET_HOURS] = hours.coerceIn(-12, 12) }
-    }
-
-    suspend fun setLivePreviewEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.LIVE_PREVIEW_ENABLED] = enabled }
     }
 
     suspend fun setLastChannelId(channelId: Long) {

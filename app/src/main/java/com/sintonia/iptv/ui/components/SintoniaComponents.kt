@@ -3,9 +3,9 @@ package com.sintonia.iptv.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
@@ -88,6 +88,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FocusableCard(
     onClick: () -> Unit,
@@ -95,6 +96,8 @@ fun FocusableCard(
     onFocused: (() -> Unit)? = null,
     shape: Shape = RoundedCornerShape(14.dp),
     containerColor: Color = SintoniaColors.SurfaceElevated,
+    /** Holding OK on the remote, or a long touch. */
+    onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isTv = LocalIsTv.current
@@ -137,7 +140,20 @@ fun FocusableCard(
             )
             .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
             .rememberTvFocus()
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+            .then(
+                if (onLongClick == null) {
+                    Modifier.clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                } else {
+                    Modifier
+                        .dpadPress(onClick, onLongClick)
+                        .combinedClickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = onClick,
+                            onLongClick = onLongClick
+                        )
+                }
+            ),
         content = content
     )
 }

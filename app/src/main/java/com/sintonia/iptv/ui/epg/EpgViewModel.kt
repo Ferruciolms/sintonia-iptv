@@ -13,6 +13,7 @@ import com.sintonia.iptv.data.repository.CurationRepository
 import com.sintonia.iptv.data.repository.EpgRepository
 import com.sintonia.iptv.data.repository.ProviderRepository
 import com.sintonia.iptv.sync.CatalogSyncCoordinator
+import com.sintonia.iptv.player.ZapPlaylist
 import com.sintonia.iptv.sync.EpgReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -103,7 +104,8 @@ class EpgViewModel @Inject constructor(
     private val epgRepository: EpgRepository,
     private val preferences: AppPreferences,
     private val reminderScheduler: EpgReminderScheduler,
-    private val syncCoordinator: CatalogSyncCoordinator
+    private val syncCoordinator: CatalogSyncCoordinator,
+    private val zapPlaylist: ZapPlaylist
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EpgUiState())
@@ -223,6 +225,11 @@ class EpgViewModel @Inject constructor(
 
     fun selectProgram(channel: ChannelEntity, program: ProgramEntity) {
         _uiState.update { it.copy(selectedProgram = SelectedEpgProgram(channel, program), reminderFeedback = null) }
+    }
+
+    /** Call right before opening a channel, so zapping stays in the guide's category. */
+    fun prepareZapList() {
+        zapPlaylist.set(_uiState.value.channels.map { it.streamId })
     }
 
     fun dismissProgram() {

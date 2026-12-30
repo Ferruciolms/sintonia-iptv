@@ -68,6 +68,7 @@ import com.sintonia.iptv.ui.components.PosterCard
 import com.sintonia.iptv.ui.components.TvPrimaryButton
 import com.sintonia.iptv.ui.components.TvSecondaryButton
 import com.sintonia.iptv.ui.theme.SintoniaColors
+import com.sintonia.iptv.player.ZapPlaylist
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -108,8 +109,14 @@ class FavoritesViewModel @Inject constructor(
     private val catalogRepository: CatalogRepository,
     private val userStateRepository: UserStateRepository,
     private val libraryRepository: LibraryRepository,
-    private val preferences: AppPreferences
+    private val preferences: AppPreferences,
+    private val zapPlaylist: ZapPlaylist
 ) : ViewModel() {
+
+    /** Call right before opening a channel, so zapping stays in the tab on screen. */
+    fun prepareZapList(items: List<FavoriteDisplayItem>) {
+        zapPlaylist.set(items.filter { it.contentType == ContentType.LIVE }.map { it.contentId })
+    }
 
     private val selectedCollection = MutableStateFlow<String?>(null)
 
@@ -412,7 +419,10 @@ fun FavoritesScreen(
                                 subtitle = "Ao vivo",
                                 imageUrl = item.imageUrl,
                                 isLive = true,
-                                onClick = { onPlayLive(item.contentId) },
+                                onClick = {
+                                    viewModel.prepareZapList(itemsToDisplay)
+                                    onPlayLive(item.contentId)
+                                },
                                 onLongClick = if (selectedTab == 3) { { historyOptionsItem = item } } else null,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -461,7 +471,10 @@ fun FavoritesScreen(
             title = item.title,
             onOpen = {
                 when (item.contentType) {
-                    ContentType.LIVE -> onPlayLive(item.contentId)
+                    ContentType.LIVE -> {
+                        viewModel.prepareZapList(state.history)
+                        onPlayLive(item.contentId)
+                    }
                     ContentType.MOVIE -> onOpenMovie(item.contentId)
                     else -> onOpenSeries(item.contentId)
                 }

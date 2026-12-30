@@ -470,7 +470,12 @@ fun SintoniaAppShell(
 
             composable(TopDestination.LIVE.route) { entry ->
                 TopScreen(entry) {
-                    LiveScreen(onPlayChannel = { navController.navigate(Routes.playerLive(it)) })
+                    LiveScreen(
+                        onPlayChannel = { navController.navigate(Routes.playerLive(it)) },
+                        onPlayCatchup = { chId, startMs, durMin, title ->
+                            navController.navigate(Routes.playerCatchup(chId, startMs, durMin, title))
+                        }
+                    )
                 }
             }
 

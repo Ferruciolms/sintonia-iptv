@@ -15,7 +15,7 @@ Toda alteração de UI, navegação, diálogo, overlay ou fluxo interativo **DEV
 3. **Android TV / Fire TV Stick (10-foot — D-pad)**
    - **Nunca** deixar um componente só no modo mobile e esquecer o espelho da TV (ou vice-versa).
    - Componentes espelhados que exigem checagem dupla:
-     - `LiveScreen.kt`: `GroupedChannelList` (`showInlineActions = true` no mobile) **e** `IsolatedTvChannelDetailPane` / `TvChannelDetailPane` (ações na TV).
+     - `LiveScreen.kt`: `LiveChannelList` é a mesma nas 3 visões; o que muda é a moldura (`CategorySidebar` na TV e no celular deitado, `MobileCategoryDropdown` em pé). Ações do canal ficam no `ChannelOptionsDialog` (segurar OK ou toque longo).
      - `EpgGridScreen.kt`: rolagem contínua touch **e** navegação D-pad nas pílulas/grade.
      - `SintoniaNavHost.kt`: overlays globais (ex.: `EpgReminderBannerHost`, `UpdateDialog`) **precisam** receber foco automaticamente na TV (`FocusRequester`) e aceitar `BackHandler` para dispensar.
 
@@ -23,7 +23,7 @@ Toda alteração de UI, navegação, diálogo, overlay ou fluxo interativo **DEV
 Ao implementar ou corrigir qualquer ação sobre um dado/entidade (ex.: excluir do histórico, favoritar, bloquear canal, vincular EPG, lembrar programa):
 - **Nunca** altere apenas a tela citada no print/pedido sem antes **buscar em todo o repositório** todos os outros lugares onde aquele mesmo dado é exibido ou acionado:
   - `HomeScreen.kt` (*Continuar assistindo*, *Seus canais*, etc.)
-  - `LiveScreen.kt` (lista mobile **e** painel lateral da TV)
+  - `LiveScreen.kt` (linhas de canal e `ChannelOptionsDialog`)
   - `MoviesScreen.kt` e `SeriesScreen.kt`
   - `FavoritesScreen.kt` (**Biblioteca** — abas Favoritos, Assistir mais tarde, Coleções, Histórico)
   - `SearchScreen.kt`
@@ -43,7 +43,7 @@ Ao implementar ou corrigir qualquer ação sobre um dado/entidade (ex.: excluir 
 - Dispositivo mínimo real de teste: **Fire TV Stick HD (1ª geração, 1080p @ 60fps, ~1 GB RAM, Fire OS 7.7)**.
 - **Limitações:**
   - Não suporta vídeo **4K** em tempo real e frequentemente rejeita **H.265/HEVC Main10 / HDR**.
-  - Limite típico de **1 decoder de hardware HEVC simultâneo** — sempre reaproveitar/liberar instâncias de `ExoPlayer` (ex.: `LiveMiniPreviewBox` libera em `ON_PAUSE`/`ON_STOP`).
+  - Limite típico de **1 decoder de hardware HEVC simultâneo** — sempre reaproveitar/liberar instâncias de `ExoPlayer` (ex.: `PlayerScreen` para o player em `ON_STOP`).
   - Usar `DefaultRenderersFactory.setEnableDecoderFallback(true)` e *fast-fail* com mensagem clara (ou troca automática de variante compatível ao vivo) via `StreamResiliencePolicy` quando `onRenderedFirstFrame()` não disparar.
 
 ## 4. Design System (Sintonia OLED)

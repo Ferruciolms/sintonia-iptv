@@ -188,10 +188,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun setLivePreviewEnabled(enabled: Boolean) {
-        viewModelScope.launch { preferences.setLivePreviewEnabled(enabled) }
-    }
-
     fun setLaunchLastChannel(enabled: Boolean) {
         viewModelScope.launch { preferences.setLaunchLastChannel(enabled) }
     }
@@ -576,13 +572,6 @@ fun SettingsScreen(
                         TvSecondaryButton(label = "+1 h", onClick = { viewModel.adjustEpgOffset(1) })
                     }
                 }
-
-                TvToggleRow(
-                    title = "Pré-visualização de vídeo na lista ao vivo",
-                    subtitle = if (lowPerf) "Otimizado: desativado automaticamente em Fire Stick / baixa RAM para evitar crashes" else null,
-                    checked = state.settings.livePreviewEnabled && !lowPerf,
-                    onCheckedChange = viewModel::setLivePreviewEnabled
-                )
 
                 HorizontalDivider(color = SintoniaColors.Border)
 
