@@ -342,7 +342,8 @@ fun HomeScreen(
     // TV: first Back returns the cursor to the hero, the next one opens the sidebar
     val heroPlayFocus = remember { FocusRequester() }
     var rowsHaveFocus by remember { mutableStateOf(false) }
-    BackHandler(enabled = isTv && rowsHaveFocus && (state.feed.hero != null || focusedHeroFlow.value != null)) {
+    // A focused row card has already filled the hero, so its button is there to receive the cursor
+    BackHandler(enabled = isTv && rowsHaveFocus) {
         runCatching { heroPlayFocus.requestFocus() }
     }
 
