@@ -119,6 +119,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
@@ -325,6 +328,37 @@ fun PlayerScreen(
             session?.release()
             player.release()
         }
+    }
+
+    // Leaving the app (Home button, another app, screen off) stops the sound and frees the decoder.
+    // Picture-in-picture only pauses the Activity, so it keeps playing.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(exoPlayer, lifecycleOwner) {
+        val player = exoPlayer ?: return@DisposableEffect onDispose {}
+        val isLive = stream?.isLive == true
+        var stopped = false
+        var wasPlaying = false
+        val observer = LifecycleEventObserver { _, event ->
+            when {
+                event == Lifecycle.Event.ON_STOP -> {
+                    stopped = true
+                    wasPlaying = player.playWhenReady
+                    player.playWhenReady = false
+                    player.stop()
+                }
+                event == Lifecycle.Event.ON_START && stopped -> {
+                    stopped = false
+                    // Live returns to the live edge; films and episodes wait paused where they were
+                    if (isLive) {
+                        player.seekToDefaultPosition()
+                        player.playWhenReady = wasPlaying
+                    }
+                    player.prepare()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(exoPlayer, state.playbackSpeed) {
