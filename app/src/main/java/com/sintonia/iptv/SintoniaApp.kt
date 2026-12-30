@@ -33,6 +33,15 @@ object SintoniaImages {
         if (lowPerfMode) build(context, url, 96, 96, allowRgb565 = false)
         else build(context, url, 112, 112, allowRgb565 = false)
 
+    /** A logo shown large, decoded at the size it takes on screen so it stays sharp. */
+    fun logoCard(context: Context, url: String, widthPx: Int, heightPx: Int): ImageRequest =
+        build(
+            context, url,
+            widthPx.coerceAtMost(if (lowPerfMode) 384 else 512),
+            heightPx.coerceAtMost(if (lowPerfMode) 216 else 288),
+            allowRgb565 = false
+        )
+
     fun poster(context: Context, url: String): ImageRequest =
         if (lowPerfMode) build(context, url, 210, 315, allowRgb565 = true)
         else build(context, url, 280, 420, allowRgb565 = true)

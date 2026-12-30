@@ -72,6 +72,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -590,9 +591,13 @@ fun LandscapeMediaCard(
         ).value
     }
     val artShape = RoundedCornerShape(14.dp)
-    val imageModel = remember(imageUrl, isLive) {
+    // Live logos sit inside 20 dp of padding on each side of a 16:9 card
+    val density = LocalDensity.current
+    val logoWidthPx = with(density) { (width - 40.dp).roundToPx() }
+    val logoHeightPx = with(density) { (width * 9f / 16f - 40.dp).roundToPx() }
+    val imageModel = remember(imageUrl, isLive, logoWidthPx) {
         if (imageUrl.isBlank()) null
-        else if (isLive) SintoniaImages.logo(context, imageUrl)
+        else if (isLive) SintoniaImages.logoCard(context, imageUrl, logoWidthPx, logoHeightPx)
         else SintoniaImages.landscape(context, imageUrl)
     }
 
