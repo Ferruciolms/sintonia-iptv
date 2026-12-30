@@ -284,6 +284,9 @@ interface CatalogDao {
     @Query("SELECT * FROM channels WHERE providerId = :providerId AND streamId IN (:ids)")
     suspend fun getChannelsByIds(providerId: Long, ids: List<Long>): List<ChannelEntity>
 
+    @Query("SELECT * FROM channels WHERE providerId = :providerId AND epgChannelId IN (:epgIds) ORDER BY channelNumber ASC, name ASC")
+    suspend fun getChannelsByEpgIds(providerId: Long, epgIds: List<String>): List<ChannelEntity>
+
     @Query("SELECT * FROM channels WHERE providerId = :providerId ORDER BY channelNumber ASC, name ASC LIMIT :limit")
     fun observeChannelsLimited(providerId: Long, limit: Int): Flow<List<ChannelEntity>>
 

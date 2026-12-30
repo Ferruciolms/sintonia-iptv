@@ -82,6 +82,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+private const val TYPING_DEBOUNCE_MS = 200L
+
 data class UniversalSearchHit(
     val uniqueKey: String,
     val contentType: String, // LIVE, MOVIE, SERIES, PROGRAM
@@ -133,7 +135,16 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    fun onQueryChange(newQuery: String, recordHistory: Boolean = false) {
+    /** Only a search that led somewhere enters the history; half-typed words stay out. */
+    fun onResultOpened() {
+        val query = internalState.value.query
+        viewModelScope.launch {
+            val profileId = preferences.settings.first().activeProfileId
+            libraryRepository.recordSearch(profileId, query)
+        }
+    }
+
+    fun onQueryChange(newQuery: String, immediate: Boolean = false) {
         internalState.update { it.copy(query = newQuery) }
         searchJob?.cancel()
         if (newQuery.isBlank()) {
@@ -141,13 +152,9 @@ class SearchViewModel @Inject constructor(
             return
         }
         searchJob = viewModelScope.launch {
-            if (!recordHistory) delay(200L)
+            if (!immediate) delay(TYPING_DEBOUNCE_MS)
             val provider = providerRepository.getActiveProvider() ?: return@launch
             val settings = preferences.settings.first()
-            if (recordHistory || newQuery.trim().length >= 3) {
-                libraryRepository.recordSearch(settings.activeProfileId, newQuery)
-            }
-
             val catalogHits = searchRepository.search(provider.id, newQuery, limit = 80)
                 .distinctBy { "${it.contentType}_${it.contentId}" }
                 .map { hit ->
@@ -171,12 +178,14 @@ class SearchViewModel @Inject constructor(
             // Search EPG programs (current + upcoming)
             val nowMs = System.currentTimeMillis()
             val shiftMs = settings.epgOffsetHours * 3_600_000L
-            val channelsByEpg = catalogRepository.getChannels(provider.id)
-                .filter { it.epgChannelId.isNotBlank() }
-                .associateBy { it.epgChannelId }
-            val programHits = runCatching {
+            val programs = runCatching {
                 epgDao.searchPrograms(provider.id, newQuery.trim(), nowMs - shiftMs, limit = 30)
-            }.getOrDefault(emptyList()).mapNotNull { prog ->
+            }.getOrDefault(emptyList())
+            // Load only the channels of the matched programmes, not the whole lineup on every keystroke
+            val channelsByEpg = catalogRepository
+                .getChannelsByEpgIds(provider.id, programs.map { it.channelEpgId })
+                .associateBy { it.epgChannelId }
+            val programHits = programs.mapNotNull { prog ->
                 val ch = channelsByEpg[prog.channelEpgId] ?: return@mapNotNull null
                 val start = prog.startEpochMs + shiftMs
                 val end = prog.endEpochMs + shiftMs
@@ -230,7 +239,7 @@ fun SearchScreen(
                 ?.firstOrNull()
                 .orEmpty()
             if (spoken.isNotBlank()) {
-                viewModel.onQueryChange(spoken, recordHistory = true)
+                viewModel.onQueryChange(spoken, immediate = true)
             }
         }
     }
@@ -305,7 +314,7 @@ fun SearchScreen(
                     CategoryPill(
                         label = item.query,
                         selected = false,
-                        onClick = { viewModel.onQueryChange(item.query, recordHistory = true) }
+                        onClick = { viewModel.onQueryChange(item.query, immediate = true) }
                     )
                 }
             }
@@ -321,6 +330,7 @@ fun SearchScreen(
                 items(filtered, key = { it.uniqueKey }) { hit ->
                     FocusableCard(
                         onClick = {
+                            viewModel.onResultOpened()
                             when (hit.contentType) {
                                 ContentType.LIVE, ContentType.PROGRAM -> onPlayLive(hit.contentId)
                                 ContentType.MOVIE -> onOpenMovie(hit.contentId)

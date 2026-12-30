@@ -63,6 +63,12 @@ class CatalogRepository @Inject constructor(
         if (ids.isEmpty()) emptyList()
         else ids.distinct().chunked(400).flatMap { catalogDao.getChannelsByIds(providerId, it) }
 
+    suspend fun getChannelsByEpgIds(providerId: Long, epgIds: List<String>): List<ChannelEntity> {
+        val ids = epgIds.filter { it.isNotBlank() }.distinct()
+        return if (ids.isEmpty()) emptyList()
+        else ids.chunked(400).flatMap { catalogDao.getChannelsByEpgIds(providerId, it) }
+    }
+
     suspend fun getChannel(providerId: Long, streamId: Long): ChannelEntity? =
         catalogDao.getChannel(providerId, streamId)
 
