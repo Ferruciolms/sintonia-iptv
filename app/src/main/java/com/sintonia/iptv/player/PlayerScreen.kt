@@ -332,17 +332,18 @@ fun PlayerScreen(
 
     // Leaving the app (Home button, another app, screen off) stops the sound and frees the decoder.
     // Picture-in-picture only pauses the Activity, so it keeps playing.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(exoPlayer, lifecycleOwner) {
+    val backgroundOwner = LocalLifecycleOwner.current
+    DisposableEffect(exoPlayer, backgroundOwner) {
         val player = exoPlayer ?: return@DisposableEffect onDispose {}
         val isLive = stream?.isLive == true
         var stopped = false
         var wasPlaying = false
         val observer = LifecycleEventObserver { _, event ->
             when {
+                // Read the state before any ON_STOP handler pauses the player
+                event == Lifecycle.Event.ON_PAUSE -> wasPlaying = player.playWhenReady
                 event == Lifecycle.Event.ON_STOP -> {
                     stopped = true
-                    wasPlaying = player.playWhenReady
                     player.playWhenReady = false
                     player.stop()
                 }
@@ -357,8 +358,8 @@ fun PlayerScreen(
                 }
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        backgroundOwner.lifecycle.addObserver(observer)
+        onDispose { backgroundOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(exoPlayer, state.playbackSpeed) {
