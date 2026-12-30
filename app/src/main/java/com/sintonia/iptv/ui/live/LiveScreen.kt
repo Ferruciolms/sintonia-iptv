@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -55,7 +54,6 @@ import com.sintonia.iptv.ui.components.MobileCategoryDropdown
 import com.sintonia.iptv.ui.components.OnValueChanged
 import com.sintonia.iptv.ui.components.PinDialog
 import com.sintonia.iptv.ui.components.SidebarCategoryItem
-import com.sintonia.iptv.ui.epg.ManualEpgMapperDialog
 import com.sintonia.iptv.ui.theme.LocalIsTv
 import com.sintonia.iptv.ui.theme.SintoniaColors
 import kotlinx.coroutines.delay
@@ -331,9 +329,6 @@ fun LiveScreen(
                     }
                 )
             }
-            add(ChannelOption("Vincular guia (EPG)", Icons.Rounded.CalendarMonth) {
-                viewModel.openManualEpgMapper(channel)
-            })
         }
 
         ChannelOptionsDialog(
@@ -365,16 +360,6 @@ fun LiveScreen(
                 pendingPinAction = null
                 pinError = null
             }
-        )
-    }
-
-    state.mappingChannel?.let { target ->
-        ManualEpgMapperDialog(
-            channel = target,
-            availableEpgIds = state.availableEpgIds,
-            onSelectEpgId = { epgId -> viewModel.assignManualEpg(target, epgId) },
-            onClearMapping = { viewModel.assignManualEpg(target, "") },
-            onDismiss = viewModel::dismissManualEpgMapper
         )
     }
 }

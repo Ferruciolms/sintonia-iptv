@@ -129,10 +129,7 @@ class SyncRepository @Inject constructor(
                             curationDao.markExtraEpgSourceSynced(extra.id, System.currentTimeMillis())
                         }.onFailure { warnings += "EPG ${extra.name}: ${syncError(it)}" }
                     }
-                    applyManualEpgOverrides(providerId)
                 }
-            } else {
-                applyManualEpgOverrides(providerId)
             }
 
             val liveCount = catalogDao.countChannels(providerId)
@@ -632,18 +629,10 @@ class SyncRepository @Inject constructor(
         }
 
         check(stats.totalImported > 0) { "Guia sem programas no período." }
-        val manualOverrides = curationDao.getManualEpgMappings(providerId).associateBy { it.streamId }
         val channelRows = catalogDao.getChannelEpgMatchRows(providerId)
         val availableXmltvIds = stats.channelDisplayNames.values.toHashSet()
         db.withTransaction {
             for (ch in channelRows) {
-                val manual = manualOverrides[ch.streamId]
-                if (manual != null) {
-                    if (ch.epgChannelId != manual.epgChannelId) {
-                        catalogDao.updateChannelEpgId(providerId, ch.streamId, manual.epgChannelId)
-                    }
-                    continue
-                }
                 val hasExact = ch.epgChannelId.isNotBlank() &&
                     (availableXmltvIds.isEmpty() || ch.epgChannelId in availableXmltvIds)
                 if (!hasExact && ch.normalizedName.isNotBlank()) {
@@ -666,16 +655,6 @@ class SyncRepository @Inject constructor(
             epgHttpCache[cacheKey] = EpgHttpCache(newEtag, newLastModified)
         }
         epgDao.countForProvider(providerId)
-    }
-
-    private suspend fun applyManualEpgOverrides(providerId: Long) {
-        val overrides = curationDao.getManualEpgMappings(providerId)
-        if (overrides.isEmpty()) return
-        db.withTransaction {
-            for (m in overrides) {
-                catalogDao.updateChannelEpgId(providerId, m.streamId, m.epgChannelId)
-            }
-        }
     }
 
     suspend fun fetchShortEpgFallback(provider: ProviderEntity, channel: ChannelEntity): List<ProgramEntity> =

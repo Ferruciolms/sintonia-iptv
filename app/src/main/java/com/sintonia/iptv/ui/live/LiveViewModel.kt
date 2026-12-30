@@ -41,7 +41,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -62,8 +61,6 @@ data class LiveUiState(
     val favoriteIds: Set<Long> = emptySet(),
     val hasParentalPin: Boolean = false,
     val isSessionUnlocked: Boolean = false,
-    val mappingChannel: ChannelEntity? = null,
-    val availableEpgIds: List<String> = emptyList(),
     val isLoading: Boolean = true
 )
 
@@ -86,9 +83,6 @@ class LiveViewModel @Inject constructor(
     private val selectedCategory = MutableStateFlow<String?>(null)
     private val _uiState = MutableStateFlow(LiveUiState())
     val uiState: StateFlow<LiveUiState> = _uiState.asStateFlow()
-
-    /** Bumped when a change does not show up in the observed tables, such as a new EPG link. */
-    private val refresh = MutableStateFlow(0)
 
     val guides = ChannelGuideCache(viewModelScope) { epgId, limit ->
         val provider = providerRepository.getActiveProvider()
@@ -175,10 +169,9 @@ class LiveViewModel @Inject constructor(
                                 }
                             },
                             userStateRepository.observeFavorites(provider.id, profileId),
-                            userStateRepository.observeHistory(provider.id, profileId),
-                            refresh
-                        ) { channels, favs, history, revision ->
-                            ContentSnapshot(channels, favs, history, revision)
+                            userStateRepository.observeHistory(provider.id, profileId)
+                        ) { channels, favs, history ->
+                            ContentSnapshot(channels, favs, history)
                         }
 
                         combine(curationFlow, contentFlow) { curation, content ->
@@ -310,27 +303,6 @@ class LiveViewModel @Inject constructor(
         }
     }
 
-    fun openManualEpgMapper(channel: ChannelEntity) {
-        viewModelScope.launch {
-            val provider = providerRepository.getActiveProvider() ?: return@launch
-            val ids = curationRepository.getAvailableEpgChannelIds(provider.id)
-            _uiState.update { it.copy(mappingChannel = channel, availableEpgIds = ids) }
-        }
-    }
-
-    fun dismissManualEpgMapper() {
-        _uiState.update { it.copy(mappingChannel = null) }
-    }
-
-    fun assignManualEpg(channel: ChannelEntity, epgChannelId: String) {
-        viewModelScope.launch {
-            val provider = providerRepository.getActiveProvider() ?: return@launch
-            curationRepository.assignManualEpg(provider.id, channel.streamId, epgChannelId)
-            refresh.update { it + 1 }
-            _uiState.update { it.copy(mappingChannel = null) }
-        }
-    }
-
     private data class CurationSnapshot(
         val categories: List<CategoryEntity>,
         val hiddenCategoryIds: Set<String>,
@@ -342,7 +314,6 @@ class LiveViewModel @Inject constructor(
     private data class ContentSnapshot(
         val channels: List<ChannelEntity>,
         val favorites: List<com.sintonia.iptv.data.local.FavoriteEntity>,
-        val history: List<com.sintonia.iptv.data.local.WatchHistoryEntity>,
-        val revision: Int
+        val history: List<com.sintonia.iptv.data.local.WatchHistoryEntity>
     )
 }

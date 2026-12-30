@@ -5,9 +5,7 @@ import com.sintonia.iptv.data.local.CategoryEntity
 import com.sintonia.iptv.data.local.CategoryPreferenceEntity
 import com.sintonia.iptv.data.local.ChannelLockEntity
 import com.sintonia.iptv.data.local.CurationDao
-import com.sintonia.iptv.data.local.EpgDao
 import com.sintonia.iptv.data.local.ExtraEpgSourceEntity
-import com.sintonia.iptv.data.local.ManualEpgMappingEntity
 import com.sintonia.iptv.domain.security.ParentalLockManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -30,7 +28,6 @@ data class CuratedCategory(
 class CurationRepository @Inject constructor(
     private val catalogDao: CatalogDao,
     private val curationDao: CurationDao,
-    private val epgDao: EpgDao,
     private val cipher: SecretCipher
 ) {
     fun observeCuratedCategories(
@@ -191,27 +188,6 @@ class CurationRepository @Inject constructor(
 
     suspend fun deleteExtraEpgSource(id: Long) {
         curationDao.deleteExtraEpgSource(id)
-    }
-
-    // --- Manual EPG Mappings ---
-    suspend fun getAvailableEpgChannelIds(providerId: Long): List<String> =
-        epgDao.getDistinctEpgChannelIds(providerId)
-
-    suspend fun assignManualEpg(providerId: Long, streamId: Long, epgChannelId: String) {
-        val cleanId = epgChannelId.trim()
-        if (cleanId.isBlank()) {
-            curationDao.deleteManualEpgMapping(providerId, streamId)
-        } else {
-            curationDao.upsertManualEpgMapping(
-                ManualEpgMappingEntity(
-                    providerId = providerId,
-                    streamId = streamId,
-                    epgChannelId = cleanId,
-                    updatedAt = System.currentTimeMillis()
-                )
-            )
-            catalogDao.updateChannelEpgId(providerId, streamId, cleanId)
-        }
     }
 
     companion object {

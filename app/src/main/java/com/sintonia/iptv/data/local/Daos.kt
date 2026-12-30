@@ -141,19 +141,6 @@ interface CurationDao {
     @Query("DELETE FROM extra_epg_sources WHERE id = :id")
     suspend fun deleteExtraEpgSource(id: Long)
 
-    // --- Manual EPG mappings ---
-    @Query("SELECT * FROM manual_epg_mappings WHERE providerId = :providerId")
-    suspend fun getManualEpgMappings(providerId: Long): List<ManualEpgMappingEntity>
-
-    @Query("SELECT * FROM manual_epg_mappings WHERE providerId = :providerId")
-    fun observeManualEpgMappings(providerId: Long): Flow<List<ManualEpgMappingEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertManualEpgMapping(mapping: ManualEpgMappingEntity)
-
-    @Query("DELETE FROM manual_epg_mappings WHERE providerId = :providerId AND streamId = :streamId")
-    suspend fun deleteManualEpgMapping(providerId: Long, streamId: Long)
-
     @Query("DELETE FROM category_preferences WHERE providerId = :providerId")
     suspend fun deleteCategoryPreferencesForProvider(providerId: Long)
 
@@ -647,9 +634,6 @@ interface EpgDao {
 
     @Query("SELECT COUNT(*) FROM programs WHERE providerId = :providerId")
     suspend fun countForProvider(providerId: Long): Int
-
-    @Query("SELECT DISTINCT channelEpgId FROM programs WHERE providerId = :providerId ORDER BY channelEpgId ASC")
-    suspend fun getDistinctEpgChannelIds(providerId: Long): List<String>
 
     @Query(
         """
