@@ -29,4 +29,15 @@ class FireTvPerformancePolicyTest {
         val (startMs, endMs) = EpgWindowHelper.windowRangeEpochMs(0, 12)
         assertTrue(endMs - startMs == EpgWindowHelper.WINDOW_HOURS * 3_600_000L)
     }
+
+    @Test
+    fun `guide keeps programmes only around the visible rows of a long channel list`() {
+        assertEquals(IntRange.EMPTY, EpgWindowHelper.programRowWindow(0, 0))
+        assertEquals(0 until 30, EpgWindowHelper.programRowWindow(0, 30))
+        assertEquals(0 until 100, EpgWindowHelper.programRowWindow(49, 5_000))
+        assertEquals(550 until 700, EpgWindowHelper.programRowWindow(612, 5_000))
+        // The last channels are reachable, and a stale index from a longer list is clamped
+        assertEquals(4_900 until 5_000, EpgWindowHelper.programRowWindow(4_999, 5_000))
+        assertEquals(0 until 80, EpgWindowHelper.programRowWindow(900, 80))
+    }
 }

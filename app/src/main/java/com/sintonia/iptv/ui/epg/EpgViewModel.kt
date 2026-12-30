@@ -37,6 +37,16 @@ data class SelectedEpgProgram(
 )
 
 object EpgWindowHelper {
+    private const val PROGRAM_ROW_BLOCK = 50
+
+    /** Channel rows whose programmes stay in memory: the visible block plus one on each side. */
+    fun programRowWindow(firstVisible: Int, total: Int): IntRange {
+        if (total <= 0) return IntRange.EMPTY
+        val blockStart = firstVisible.coerceIn(0, total - 1) / PROGRAM_ROW_BLOCK * PROGRAM_ROW_BLOCK
+        return (blockStart - PROGRAM_ROW_BLOCK).coerceAtLeast(0) until
+            (blockStart + 2 * PROGRAM_ROW_BLOCK).coerceAtMost(total)
+    }
+
     const val WINDOW_HOURS = 4
     const val STEP_HOURS = 2
     const val MAX_START_HOUR = 24 - WINDOW_HOURS // 20:00..24:00
@@ -104,6 +114,9 @@ class EpgViewModel @Inject constructor(
     val focusedProgram: StateFlow<SelectedEpgProgram?> = _focusedProgram.asStateFlow()
 
     private var reloadJob: Job? = null
+    private var programsJob: Job? = null
+    private var firstVisibleRow = 0
+    private var loadedRows: IntRange = IntRange.EMPTY
     private var remindersJob: Job? = null
 
     init {
@@ -267,10 +280,12 @@ class EpgViewModel @Inject constructor(
 
     fun reload(showSpinner: Boolean = _uiState.value.channels.isEmpty()) {
         reloadJob?.cancel()
+        programsJob?.cancel()
         reloadJob = viewModelScope.launch {
             if (showSpinner) {
                 _uiState.update { it.copy(isLoading = true) }
             }
+            var rows = IntRange.EMPTY
             val result = withContext(Dispatchers.IO) {
                 val provider = providerRepository.getActiveProvider() ?: return@withContext null
                 val settings = preferences.settings.first()
@@ -278,28 +293,17 @@ class EpgViewModel @Inject constructor(
                 val categories = curationRepository.observeVisibleCategories(provider.id, profileId, ContentType.LIVE).first()
                 val hiddenCats = curationRepository.observeHiddenCategoryIds(provider.id, profileId, ContentType.LIVE).first()
                 val catId = _uiState.value.selectedCategoryId
-                val rawChannels = if (catId == null) {
-                    catalogRepository.observeChannelsLimited(provider.id, limit = 150).first()
-                } else {
-                    catalogRepository.observeChannels(provider.id, catId).first()
-                }
-                val channels = rawChannels.filter { it.categoryId !in hiddenCats }
-                val winStart = _uiState.value.windowStartEpochMs
-                val winEnd = _uiState.value.windowEndEpochMs
-
-                val programsMap = epgRepository.getProgramsInRange(
-                    providerId = provider.id,
-                    epgIds = channels.map { it.epgChannelId },
-                    fromEpochMs = winStart,
-                    toEpochMs = winEnd,
-                    epgOffsetHours = settings.epgOffsetHours
-                )
+                val channels = catalogRepository.observeChannels(provider.id, catId).first()
+                    .filter { it.categoryId !in hiddenCats }
+                rows = EpgWindowHelper.programRowWindow(firstVisibleRow, channels.size)
+                val programsMap = loadPrograms(provider.id, channels, rows)
                 Triple(categories, channels, programsMap)
             }
             if (result == null) {
                 _uiState.update { it.copy(isLoading = false, channels = emptyList()) }
             } else {
                 val (categories, channels, programsMap) = result
+                loadedRows = rows
                 _uiState.update {
                     it.copy(
                         categories = categories,
@@ -308,7 +312,43 @@ class EpgViewModel @Inject constructor(
                         isLoading = false
                     )
                 }
+                // The grid may have scrolled while this was loading
+                loadProgramsAround(firstVisibleRow)
             }
         }
     }
+
+    /** Every channel is listed, but programmes are only kept for the rows around the visible ones. */
+    fun onFirstVisibleRow(index: Int) {
+        firstVisibleRow = index
+        // A running reload replaces the channel list and calls back here when it finishes
+        if (!_uiState.value.isLoading && reloadJob?.isActive != true) loadProgramsAround(index)
+    }
+
+    private fun loadProgramsAround(index: Int) {
+        val channels = _uiState.value.channels
+        val rows = EpgWindowHelper.programRowWindow(index, channels.size)
+        if (rows == loadedRows) return
+        programsJob?.cancel()
+        programsJob = viewModelScope.launch {
+            val programsMap = withContext(Dispatchers.IO) {
+                val provider = providerRepository.getActiveProvider() ?: return@withContext null
+                loadPrograms(provider.id, channels, rows)
+            } ?: return@launch
+            loadedRows = rows
+            _uiState.update { it.copy(programsByEpgId = programsMap) }
+        }
+    }
+
+    private suspend fun loadPrograms(
+        providerId: Long,
+        channels: List<ChannelEntity>,
+        rows: IntRange
+    ): Map<String, List<ProgramEntity>> = epgRepository.getProgramsInRange(
+        providerId = providerId,
+        epgIds = rows.map { channels[it].epgChannelId },
+        fromEpochMs = _uiState.value.windowStartEpochMs,
+        toEpochMs = _uiState.value.windowEndEpochMs,
+        epgOffsetHours = preferences.settings.first().epgOffsetHours
+    )
 }

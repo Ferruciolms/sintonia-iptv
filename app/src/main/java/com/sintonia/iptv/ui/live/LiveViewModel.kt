@@ -124,7 +124,7 @@ class LiveViewModel @Inject constructor(
                         val contentFlow = combine(
                             selectedCategory.flatMapLatest { catId ->
                                 when (catId) {
-                                    null -> catalogRepository.observeChannelsLimited(provider.id, limit = 600)
+                                    null -> catalogRepository.observeChannels(provider.id)
                                         .gateDuringSync(syncCoordinator.isCatalogSyncing)
                                     LiveSpecialCategory.FAVORITES, LiveSpecialCategory.HISTORY -> flowOf(emptyList())
                                     else -> catalogRepository.observeChannels(provider.id, catId)
