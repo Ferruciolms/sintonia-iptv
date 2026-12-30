@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
@@ -73,6 +74,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Replay30
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
@@ -274,6 +276,18 @@ fun PlayerScreen(
             catchupDurationMin = catchupDurationMin,
             catchupTitle = catchupTitle
         )
+    }
+
+    // Phones can turn the video without turning the phone; leaving the player undoes it
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    DisposableEffect(context) {
+        val activity = context.findActivity()
+        val original = activity?.requestedOrientation
+        onDispose {
+            if (original != null && activity.requestedOrientation != original) {
+                activity.requestedOrientation = original
+            }
+        }
     }
 
     if (state.requiresPin) {
@@ -1201,6 +1215,21 @@ fun PlayerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        if (!isTv) {
+                            item("rotate") {
+                                PlayerChipButton(
+                                    icon = Icons.Rounded.ScreenRotation,
+                                    label = if (isLandscape) "Em pé" else "Deitar",
+                                    onClick = {
+                                        context.findActivity()?.requestedOrientation = if (isLandscape) {
+                                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                        } else {
+                                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                        }
+                                    }
+                                )
+                            }
+                        }
                         if (state.currentChannel != null) {
                             item("guide") {
                                 PlayerChipButton(
