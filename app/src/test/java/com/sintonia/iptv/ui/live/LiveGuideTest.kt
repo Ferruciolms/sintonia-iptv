@@ -6,6 +6,7 @@ import com.sintonia.iptv.ui.components.Formatters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,14 +53,29 @@ class LiveGuideTest {
         assertTrue(requests.isEmpty())
     }
 
-    @Test fun labelsSayNowNextAndTheDay() {
+    @Test fun labelsSayTimeLeftNextAndTheDay() {
         val noon = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 30, 12, 0, 0) }.timeInMillis
         val hour = 3_600_000L
+        val minute = 60_000L
         fun time(ms: Long) = Formatters.formatTime(ms)
-        assertEquals("Agora · até ${time(noon + hour)}", liveProgramLabel(program(noon - hour, noon + hour), false, noon))
-        assertEquals("A seguir · ${time(noon + hour)}", liveProgramLabel(program(noon + hour), true, noon))
-        assertEquals(time(noon + 2 * hour), liveProgramLabel(program(noon + 2 * hour), false, noon))
-        assertEquals("Amanhã · ${time(noon + 20 * hour)}", liveProgramLabel(program(noon + 20 * hour), false, noon))
+        fun label(start: Long, next: Boolean = false) = liveProgramLabel(program(start), next, noon)
+        fun range(start: Long) = "${time(start)} – ${time(start + hour / 2)}"
+
+        assertEquals("Faltam 9 min · até ${time(noon + 9 * minute)}", label(noon - 21 * minute))
+        assertEquals(
+            "Faltam 1 h 05 · até ${time(noon + 65 * minute)}",
+            liveProgramLabel(program(noon - hour, noon + 65 * minute), false, noon)
+        )
+        assertEquals("A seguir · ${range(noon + hour)}", label(noon + hour, next = true))
+        assertEquals(range(noon + 2 * hour), label(noon + 2 * hour))
+        assertEquals("Amanhã · ${range(noon + 20 * hour)}", label(noon + 20 * hour))
+    }
+
+    @Test fun endingSoonIsTheLastTenMinutesOnAir() {
+        val now = 10_000_000L
+        assertTrue(isEndingSoon(program(now - 1, now + 10 * 60_000L), now))
+        assertFalse(isEndingSoon(program(now - 1, now + 11 * 60_000L), now))
+        assertFalse(isEndingSoon(program(now + 1, now + 5 * 60_000L), now))
     }
 
     @Test fun zappingStaysInTheOpenedList() {

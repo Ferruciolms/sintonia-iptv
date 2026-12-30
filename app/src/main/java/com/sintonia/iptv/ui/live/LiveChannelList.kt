@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,10 +76,17 @@ internal class LiveRowActions(
     val onLeaveLeft: () -> Unit
 )
 
-private val RowHeight = 80.dp
-private val CellGap = 4.dp
+private val RowHeight = 68.dp
+private val CellGap = 1.dp
+private val CellShape = RoundedCornerShape(3.dp)
+private val ChannelColor = Color(0xFF0F0F13)
+private val OnAirColor = Color(0xFF202027)
+private val LaterColor = Color(0xFF15151A)
 
-/** One row per channel: the channel, then its guide going right: now, next, later. */
+/**
+ * One row per channel: the channel, then its guide going right: now, next, later. The rows sit
+ * edge to edge as one table, with programs of the same width however long they are.
+ */
 @Composable
 internal fun LiveChannelList(
     groups: List<GroupedChannel>,
@@ -121,7 +127,7 @@ internal fun LiveChannelList(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(CellGap)
         ) {
             items(groups, key = { it.canonicalKey }) { group ->
                 val channel = group.primary
@@ -198,6 +204,9 @@ private fun LiveChannelRow(
         FocusableCard(
             onClick = { actions.onPlay(channel) },
             onLongClick = { actions.onOptions(group, null) },
+            shape = CellShape,
+            containerColor = ChannelColor,
+            zoomOnFocus = false,
             onFocused = {
                 onFocused()
                 scope.launch {
@@ -208,7 +217,6 @@ private fun LiveChannelRow(
                 }
             },
             modifier = Modifier
-                .padding(vertical = 3.dp)
                 .width(channelWidth)
                 .fillMaxHeight()
                 .focusRequester(channelFocus)
@@ -226,8 +234,6 @@ private fun LiveChannelRow(
         LazyRow(
             state = programState,
             horizontalArrangement = Arrangement.spacedBy(CellGap),
-            // Room for the focus ring and zoom
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
@@ -250,6 +256,9 @@ private fun LiveChannelRow(
                     },
                     onLongClick = { actions.onOptions(group, program) },
                     onFocused = onFocused,
+                    shape = CellShape,
+                    containerColor = if (program != null && program.startEpochMs <= nowMs) OnAirColor else LaterColor,
+                    zoomOnFocus = false,
                     modifier = Modifier
                         .width(programWidth)
                         .fillMaxHeight()
@@ -371,7 +380,11 @@ private fun ProgramCell(program: ProgramEntity, label: String, isReminded: Boole
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isNow) Color.White else SintoniaColors.TextSecondary,
+                    color = when {
+                        isEndingSoon(program, nowMs) -> SintoniaColors.Warning
+                        isNow -> Color.White
+                        else -> SintoniaColors.TextSecondary
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -394,16 +407,23 @@ private fun ProgramCell(program: ProgramEntity, label: String, isReminded: Boole
             )
         }
         if (isNow) {
+            // Full width track, so how close the program is to the end shows at a glance
             val duration = (program.endEpochMs - program.startEpochMs).coerceAtLeast(1L)
-            LinearProgressIndicator(
-                progress = { ((nowMs - program.startEpochMs).toFloat() / duration).coerceIn(0f, 1f) },
-                color = Color.White,
-                trackColor = SintoniaColors.SurfaceHighlight,
-                modifier = Modifier
+            val elapsed = ((nowMs - program.startEpochMs).toFloat() / duration).coerceIn(0f, 1f)
+            Box(
+                Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(3.dp)
-            )
+                    .height(5.dp)
+                    .background(SintoniaColors.SurfaceHighlight)
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(elapsed)
+                        .fillMaxHeight()
+                        .background(if (isEndingSoon(program, nowMs)) SintoniaColors.Warning else Color.White)
+                )
+            }
         }
     }
 }

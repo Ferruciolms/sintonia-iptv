@@ -98,13 +98,17 @@ fun FocusableCard(
     containerColor: Color = SintoniaColors.SurfaceElevated,
     /** Holding OK on the remote, or a long touch. */
     onLongClick: (() -> Unit)? = null,
+    /** Off for cells that sit edge to edge, where growing would cover the neighbours. */
+    zoomOnFocus: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isTv = LocalIsTv.current
     val lowPerf = LocalLowPerfDevice.current
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val scale = if (lowPerf) {
+    val scale = if (!zoomOnFocus) {
+        1f
+    } else if (lowPerf) {
         if (isFocused) 1.015f else 1f
     } else {
         animateFloatAsState(

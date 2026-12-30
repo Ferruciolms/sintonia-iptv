@@ -7,10 +7,23 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** Short time line shown above each program of a channel row. */
+private const val ENDING_SOON_MS = 10 * 60_000L
+
+/** True for what is on air with ten minutes or less to go. */
+internal fun isEndingSoon(program: ProgramEntity, nowMs: Long): Boolean =
+    program.startEpochMs <= nowMs && program.endEpochMs - nowMs <= ENDING_SOON_MS
+
+/**
+ * Time line shown above each program of a channel row: how long is left of what is on air, and
+ * from when to when for what comes after.
+ */
 internal fun liveProgramLabel(program: ProgramEntity, isNext: Boolean, nowMs: Long): String {
-    if (program.startEpochMs <= nowMs) return "Agora · até ${Formatters.formatTime(program.endEpochMs)}"
-    val time = Formatters.formatTime(program.startEpochMs)
+    if (program.startEpochMs <= nowMs) {
+        val minutes = ((program.endEpochMs - nowMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+        val left = if (minutes < 60) "$minutes min" else "%d h %02d".format(minutes / 60, minutes % 60)
+        return "Faltam $left · até ${Formatters.formatTime(program.endEpochMs)}"
+    }
+    val time = "${Formatters.formatTime(program.startEpochMs)} – ${Formatters.formatTime(program.endEpochMs)}"
     return when (val days = calendarDaysBetween(nowMs, program.startEpochMs)) {
         0 -> if (isNext) "A seguir · $time" else time
         1 -> "Amanhã · $time"
