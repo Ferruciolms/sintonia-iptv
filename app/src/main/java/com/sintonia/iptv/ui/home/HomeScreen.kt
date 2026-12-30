@@ -309,6 +309,15 @@ fun HomeScreen(
         }
     }
 
+    // "Detalhes" must not start playback: the details of an episode are its series page
+    fun handleDetails(item: RecommendationItem) {
+        if (item.contentType == ContentType.EPISODE && item.parentSeriesId != 0L) {
+            onOpenSeriesDetail(item.parentSeriesId)
+        } else {
+            handleItemClick(item)
+        }
+    }
+
     fun handleDirectPlay(item: RecommendationItem) {
         when (item.contentType) {
             ContentType.LIVE -> onPlayLive(item.contentId)
@@ -350,7 +359,7 @@ fun HomeScreen(
                 providerName = state.providerName,
                 lowPerf = lowPerf,
                 onPlay = ::handleDirectPlay,
-                onDetails = ::handleItemClick,
+                onDetails = ::handleDetails,
                 playFocusRequester = heroPlayFocus,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -408,7 +417,7 @@ fun HomeScreen(
                         isTv = false,
                         lowPerf = lowPerf,
                         onPlay = { handleDirectPlay(activeHero) },
-                        onDetails = { handleItemClick(activeHero) },
+                        onDetails = { handleDetails(activeHero) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(if (isPhoneLandscape) 192.dp else 310.dp)
