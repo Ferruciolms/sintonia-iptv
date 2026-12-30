@@ -462,7 +462,7 @@ fun SeriesScreen(
                             listOf(yearText, item.genre).filter { it.isNotBlank() }.joinToString(" • ")
                         }
                         val badge = remember(item.qualityTag, item.audioTag) {
-                            listOf(item.qualityTag, item.audioTag).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { null }
+                            listOf(item.qualityTag, AudioTag.badgeLabel(item.audioTag)).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { null }
                         }
                         Box(modifier = Modifier.fillMaxWidth()) {
                             PosterCard(

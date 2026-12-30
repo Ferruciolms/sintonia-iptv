@@ -455,7 +455,7 @@ fun MoviesScreen(
                             listOf(yearText, movie.genre).filter { it.isNotBlank() }.joinToString(" • ")
                         }
                         val badge = remember(movie.qualityTag, movie.audioTag) {
-                            listOf(movie.qualityTag, movie.audioTag).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { null }
+                            listOf(movie.qualityTag, AudioTag.badgeLabel(movie.audioTag)).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { null }
                         }
                         Box(modifier = Modifier.fillMaxWidth()) {
                             PosterCard(
@@ -720,7 +720,7 @@ fun MovieDetailScreen(
                 if (movie.durationSecs > 0) Text("${movie.durationSecs / 60} min", color = SintoniaColors.TextSecondary)
                 if (movie.audioTag.isNotBlank()) {
                     Surface(shape = RoundedCornerShape(6.dp), color = SintoniaColors.SurfaceElevated) {
-                        Text(movie.audioTag, style = MaterialTheme.typography.labelSmall, color = SintoniaColors.Secondary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                        Text(AudioTag.badgeLabel(movie.audioTag), style = MaterialTheme.typography.labelSmall, color = SintoniaColors.Secondary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                     }
                 }
                 if (movie.genre.isNotBlank()) {

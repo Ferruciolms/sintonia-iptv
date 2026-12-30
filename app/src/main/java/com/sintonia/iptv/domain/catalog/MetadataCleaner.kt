@@ -25,6 +25,9 @@ object AudioTag {
     const val LEGENDADO = "Legendado"
     const val DUAL = "Dual Áudio"
     const val NACIONAL = "Nacional"
+
+    /** How a tag is shown on posters and details: subtitled is just "L", the rest as is. */
+    fun badgeLabel(tag: String): String = if (tag == LEGENDADO) "L" else tag
 }
 
 object MetadataCleaner {
