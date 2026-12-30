@@ -1,8 +1,10 @@
 package com.sintonia.iptv.ui.favorites
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,9 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import com.sintonia.iptv.ui.components.SintoniaTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -250,6 +255,15 @@ fun FavoritesScreen(
     var newCollectionName by remember { mutableStateOf("") }
     var historyOptionsItem by remember { mutableStateOf<FavoriteDisplayItem?>(null) }
 
+    // TV: first Back returns the cursor to the selected tab, the next one opens the sidebar
+    val selectedTabFocus = remember { FocusRequester() }
+    var contentHasFocus by remember { mutableStateOf(false) }
+    BackHandler(enabled = isTv && contentHasFocus) {
+        runCatching { selectedTabFocus.requestFocus() }
+    }
+    fun tabModifier(tab: Int): Modifier =
+        if (selectedTab == tab) Modifier.focusRequester(selectedTabFocus) else Modifier
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -266,10 +280,10 @@ fun FavoritesScreen(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item { CategoryPill("Favoritos (${state.favorites.size})", selectedTab == 0, onClick = { selectedTab = 0 }) }
-            item { CategoryPill("Minha Lista (${state.watchlist.size})", selectedTab == 1, onClick = { selectedTab = 1 }) }
-            item { CategoryPill("Histórico (${state.history.size})", selectedTab == 3, onClick = { selectedTab = 3 }) }
-            item { CategoryPill("Coleções (${state.collections.size})", selectedTab == 2, onClick = { selectedTab = 2 }) }
+            item { CategoryPill("Favoritos (${state.favorites.size})", selectedTab == 0, onClick = { selectedTab = 0 }, modifier = tabModifier(0)) }
+            item { CategoryPill("Minha Lista (${state.watchlist.size})", selectedTab == 1, onClick = { selectedTab = 1 }, modifier = tabModifier(1)) }
+            item { CategoryPill("Histórico (${state.history.size})", selectedTab == 3, onClick = { selectedTab = 3 }, modifier = tabModifier(3)) }
+            item { CategoryPill("Coleções (${state.collections.size})", selectedTab == 2, onClick = { selectedTab = 2 }, modifier = tabModifier(2)) }
         }
         Spacer(Modifier.height(10.dp))
 
@@ -382,6 +396,9 @@ fun FavoritesScreen(
             }
         } else {
             LazyVerticalGrid(
+                modifier = Modifier
+                    .onFocusChanged { contentHasFocus = it.hasFocus }
+                    .focusGroup(),
                 columns = GridCells.Adaptive(minSize = 152.dp),
                 contentPadding = PaddingValues(20.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),

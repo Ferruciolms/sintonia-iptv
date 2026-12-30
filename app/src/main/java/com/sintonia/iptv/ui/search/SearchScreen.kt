@@ -3,9 +3,11 @@ package com.sintonia.iptv.ui.search
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,11 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import com.sintonia.iptv.ui.components.SintoniaTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,6 +73,7 @@ import com.sintonia.iptv.data.repository.SearchRepository
 import com.sintonia.iptv.ui.components.CategoryPill
 import com.sintonia.iptv.ui.components.FocusableCard
 import com.sintonia.iptv.ui.components.Formatters
+import com.sintonia.iptv.ui.theme.LocalIsTv
 import com.sintonia.iptv.ui.theme.SintoniaColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -251,6 +259,14 @@ fun SearchScreen(
     val filtered = if (state.selectedType == null) state.results
     else state.results.filter { it.contentType == state.selectedType }
 
+    // TV: first Back returns the cursor to the search field, the next one opens the sidebar
+    val isTv = LocalIsTv.current
+    val searchFieldFocus = remember { FocusRequester() }
+    var contentHasFocus by remember { mutableStateOf(false) }
+    BackHandler(enabled = isTv && contentHasFocus) {
+        runCatching { searchFieldFocus.requestFocus() }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -280,7 +296,9 @@ fun SearchScreen(
             },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(searchFieldFocus)
         )
         Spacer(Modifier.height(12.dp))
 
@@ -324,6 +342,9 @@ fun SearchScreen(
             }
         } else {
             LazyColumn(
+                modifier = Modifier
+                    .onFocusChanged { contentHasFocus = it.hasFocus }
+                    .focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {

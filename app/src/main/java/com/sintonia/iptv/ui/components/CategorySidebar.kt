@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -39,13 +40,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,8 +78,22 @@ fun CategorySidebar(
     selectedId: String?,
     onSelect: (String?) -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    /** Bump to move the TV cursor to the selected category (first Back press). */
+    focusSelectedRequest: Int = 0
 ) {
+    val listState = rememberLazyListState()
+    val selectedRequester = remember { FocusRequester() }
+    LaunchedEffect(focusSelectedRequest) {
+        if (focusSelectedRequest == 0) return@LaunchedEffect
+        val index = items.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+            listState.scrollToItem(index)
+        }
+        withFrameNanos { }
+        runCatching { selectedRequester.requestFocus() }
+    }
+
     Column(
         modifier = modifier
             .width(if (compact) 184.dp else 228.dp)
@@ -95,6 +114,7 @@ fun CategorySidebar(
         Spacer(Modifier.height(6.dp))
 
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(horizontal = if (compact) 8.dp else 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxHeight()
@@ -103,7 +123,10 @@ fun CategorySidebar(
                 CategorySidebarRow(
                     item = item,
                     selected = item.id == selectedId,
-                    onClick = { onSelect(item.id) }
+                    onClick = { onSelect(item.id) },
+                    modifier = if (item.id == selectedId) {
+                        Modifier.focusRequester(selectedRequester)
+                    } else Modifier
                 )
             }
         }
@@ -114,7 +137,8 @@ fun CategorySidebar(
 private fun CategorySidebarRow(
     item: SidebarCategoryItem,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
@@ -136,10 +160,11 @@ private fun CategorySidebarRow(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
+            .rememberTvFocus()
             .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)

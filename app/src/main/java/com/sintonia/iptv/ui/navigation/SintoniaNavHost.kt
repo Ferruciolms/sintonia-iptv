@@ -57,6 +57,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,7 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -89,6 +89,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -107,6 +108,8 @@ import com.sintonia.iptv.sync.EpgReminderEventBus
 import com.sintonia.iptv.sync.EpgReminderScheduler
 import com.sintonia.iptv.sync.SyncScheduler
 import com.sintonia.iptv.sync.lan.LanSyncManager
+import com.sintonia.iptv.ui.components.LocalTvFocusMemory
+import com.sintonia.iptv.ui.components.TvFocusMemory
 import com.sintonia.iptv.ui.components.UpdateDialog
 import com.sintonia.iptv.ui.epg.EpgGridScreen
 import com.sintonia.iptv.ui.favorites.FavoritesScreen
@@ -128,12 +131,17 @@ import com.sintonia.iptv.ui.theme.SintoniaColors
 import com.sintonia.iptv.update.AppUpdateManager
 import com.sintonia.iptv.update.AppUpdateUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+private const val FOCUS_RESTORE_ATTEMPTS = 20
+private const val FOCUS_RESTORE_EXACT_ATTEMPTS = 8
+private const val FOCUS_RESTORE_STEP_MS = 50L
 
 enum class TopDestination(
     val route: String,
@@ -373,6 +381,45 @@ fun SintoniaAppShell(
         }
     }
 
+    // TV sidebar + cursor state, declared before the NavHost so each destination can use it
+    var sidebarExpanded by remember { mutableStateOf(false) }
+    var focusContentNonce by remember { mutableIntStateOf(0) }
+    // Stable FocusRequester per destination so changing `selected` NEVER mutates the modifier chain
+    val railRequesters = remember { TopDestination.entries.associateWith { FocusRequester() } }
+    val focusMemories = remember { mutableMapOf<String, TvFocusMemory>() }
+
+    // Takes the route as a parameter: destinations must not capture `currentRoute`, or they would see a stale one
+    fun focusSidebarActiveItem(route: String?) {
+        val activeDest = TvSidebarDestinations.firstOrNull { it.route == route } ?: TopDestination.HOME
+        runCatching { railRequesters.getValue(activeDest).requestFocus() }
+    }
+
+    /**
+     * Wraps a top-level screen. On TV, Back opens the sidebar (screens register their own "back to
+     * the top" handler after this one, so theirs runs first) and the cursor returns to where it was.
+     */
+    @Composable
+    fun TopScreen(entry: NavBackStackEntry, content: @Composable () -> Unit) {
+        if (!isTv) {
+            content()
+            return
+        }
+        val memory = remember(entry.id) { focusMemories.getOrPut(entry.id) { TvFocusMemory() } }
+        BackHandler(enabled = !sidebarExpanded) { focusSidebarActiveItem(entry.destination.route) }
+        CompositionLocalProvider(LocalTvFocusMemory provides memory) { content() }
+
+        // Coming back from a detail page or the player: put the cursor where it was
+        LaunchedEffect(memory) {
+            if (!memory.hasHistory || sidebarExpanded) return@LaunchedEffect
+            val before = memory.focusCount
+            repeat(FOCUS_RESTORE_ATTEMPTS) { attempt ->
+                delay(FOCUS_RESTORE_STEP_MS)
+                if (memory.focusCount != before) return@LaunchedEffect
+                if (memory.restore(newestOnly = attempt < FOCUS_RESTORE_EXACT_ATTEMPTS)) return@LaunchedEffect
+            }
+        }
+    }
+
     @Composable
     fun AppNavHost(modifier: Modifier = Modifier) {
         NavHost(
@@ -400,31 +447,39 @@ fun SintoniaAppShell(
                 )
             }
 
-            composable(TopDestination.HOME.route) {
-                HomeScreen(
-                    onPlayLive = { navController.navigate(Routes.playerLive(it)) },
-                    onPlayMovie = { navController.navigate(Routes.playerMovie(it)) },
-                    onPlayEpisode = { epId, serId -> navController.navigate(Routes.playerEpisode(epId, serId)) },
-                    onOpenMovieDetail = { navController.navigate(Routes.movieDetail(it)) },
-                    onOpenSeriesDetail = { navController.navigate(Routes.seriesDetail(it)) }
-                )
+            composable(TopDestination.HOME.route) { entry ->
+                TopScreen(entry) {
+                    HomeScreen(
+                        onPlayLive = { navController.navigate(Routes.playerLive(it)) },
+                        onPlayMovie = { navController.navigate(Routes.playerMovie(it)) },
+                        onPlayEpisode = { epId, serId -> navController.navigate(Routes.playerEpisode(epId, serId)) },
+                        onOpenMovieDetail = { navController.navigate(Routes.movieDetail(it)) },
+                        onOpenSeriesDetail = { navController.navigate(Routes.seriesDetail(it)) }
+                    )
+                }
             }
 
-            composable(TopDestination.LIVE.route) {
-                LiveScreen(onPlayChannel = { navController.navigate(Routes.playerLive(it)) })
+            composable(TopDestination.LIVE.route) { entry ->
+                TopScreen(entry) {
+                    LiveScreen(onPlayChannel = { navController.navigate(Routes.playerLive(it)) })
+                }
             }
 
-            composable(TopDestination.EPG.route) {
-                EpgGridScreen(
-                    onPlayLive = { navController.navigate(Routes.playerLive(it)) },
-                    onPlayCatchup = { chId, startMs, durMin, title ->
-                        navController.navigate(Routes.playerCatchup(chId, startMs, durMin, title))
-                    }
-                )
+            composable(TopDestination.EPG.route) { entry ->
+                TopScreen(entry) {
+                    EpgGridScreen(
+                        onPlayLive = { navController.navigate(Routes.playerLive(it)) },
+                        onPlayCatchup = { chId, startMs, durMin, title ->
+                            navController.navigate(Routes.playerCatchup(chId, startMs, durMin, title))
+                        }
+                    )
+                }
             }
 
-            composable(TopDestination.MOVIES.route) {
-                MoviesScreen(onOpenMovie = { navController.navigate(Routes.movieDetail(it)) })
+            composable(TopDestination.MOVIES.route) { entry ->
+                TopScreen(entry) {
+                    MoviesScreen(onOpenMovie = { navController.navigate(Routes.movieDetail(it)) })
+                }
             }
 
             composable(
@@ -439,8 +494,10 @@ fun SintoniaAppShell(
                 )
             }
 
-            composable(TopDestination.SERIES.route) {
-                SeriesScreen(onOpenSeries = { navController.navigate(Routes.seriesDetail(it)) })
+            composable(TopDestination.SERIES.route) { entry ->
+                TopScreen(entry) {
+                    SeriesScreen(onOpenSeries = { navController.navigate(Routes.seriesDetail(it)) })
+                }
             }
 
             composable(
@@ -455,20 +512,24 @@ fun SintoniaAppShell(
                 )
             }
 
-            composable(TopDestination.SEARCH.route) {
-                SearchScreen(
-                    onPlayLive = { navController.navigate(Routes.playerLive(it)) },
-                    onOpenMovie = { navController.navigate(Routes.movieDetail(it)) },
-                    onOpenSeries = { navController.navigate(Routes.seriesDetail(it)) }
-                )
+            composable(TopDestination.SEARCH.route) { entry ->
+                TopScreen(entry) {
+                    SearchScreen(
+                        onPlayLive = { navController.navigate(Routes.playerLive(it)) },
+                        onOpenMovie = { navController.navigate(Routes.movieDetail(it)) },
+                        onOpenSeries = { navController.navigate(Routes.seriesDetail(it)) }
+                    )
+                }
             }
 
-            composable(TopDestination.FAVORITES.route) {
-                FavoritesScreen(
-                    onPlayLive = { navController.navigate(Routes.playerLive(it)) },
-                    onOpenMovie = { navController.navigate(Routes.movieDetail(it)) },
-                    onOpenSeries = { navController.navigate(Routes.seriesDetail(it)) }
-                )
+            composable(TopDestination.FAVORITES.route) { entry ->
+                TopScreen(entry) {
+                    FavoritesScreen(
+                        onPlayLive = { navController.navigate(Routes.playerLive(it)) },
+                        onOpenMovie = { navController.navigate(Routes.movieDetail(it)) },
+                        onOpenSeries = { navController.navigate(Routes.seriesDetail(it)) }
+                    )
+                }
             }
 
             composable(Routes.PROFILE_PICKER) {
@@ -494,13 +555,15 @@ fun SintoniaAppShell(
                 LanSyncScreen(onBack = { navController.popBackStack() })
             }
 
-            composable(TopDestination.SETTINGS.route) {
-                SettingsScreen(
-                    onAddProvider = { navController.navigate(Routes.onboarding(canCancel = true)) },
-                    onManageProfiles = { navController.navigate(Routes.PROFILE_MANAGER) },
-                    onManageCategories = { navController.navigate(Routes.CATEGORY_MANAGER) },
-                    onOpenLanSync = { navController.navigate(Routes.LAN_SYNC) }
-                )
+            composable(TopDestination.SETTINGS.route) { entry ->
+                TopScreen(entry) {
+                    SettingsScreen(
+                        onAddProvider = { navController.navigate(Routes.onboarding(canCancel = true)) },
+                        onManageProfiles = { navController.navigate(Routes.PROFILE_MANAGER) },
+                        onManageCategories = { navController.navigate(Routes.CATEGORY_MANAGER) },
+                        onOpenLanSync = { navController.navigate(Routes.LAN_SYNC) }
+                    )
+                }
             }
 
             composable(
@@ -528,48 +591,33 @@ fun SintoniaAppShell(
         }
     }
 
-    if (!isTopLevel) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(SintoniaColors.Background)
-                .then(
-                    if (!isTv && !isPlayerRoute) Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-                    else Modifier
-                )
-        ) {
-            AppNavHost(modifier = Modifier.fillMaxSize())
-        }
-    } else if (isTv) {
-        var sidebarExpanded by remember { mutableStateOf(false) }
-        var focusContentNonce by remember { mutableIntStateOf(0) }
+    // TV keeps the NavHost at one place for every route: moving it would rebuild it and lose the
+    // scroll position and cursor of the screen you came from.
+    if (isTv) {
         val focusManager = LocalFocusManager.current
-        // Stable FocusRequester per destination so changing `selected` NEVER mutates the modifier chain
-        val railRequesters = remember { TopDestination.entries.associateWith { FocusRequester() } }
         val contentFocusRequester = remember { FocusRequester() }
-
-        fun focusSidebarActiveItem() {
-            val activeDest = TvSidebarDestinations.firstOrNull { it.route == currentRoute } ?: TopDestination.HOME
-            runCatching { railRequesters.getValue(activeDest).requestFocus() }
-        }
 
         fun dismissSidebarToContent() {
             focusContentNonce++
         }
 
         LaunchedEffect(focusContentNonce) {
-            if (focusContentNonce > 0) {
-                runCatching { contentFocusRequester.requestFocus() }
-                if (sidebarExpanded) {
-                    focusManager.clearFocus(force = true)
-                    sidebarExpanded = false
+            if (focusContentNonce == 0) return@LaunchedEffect
+            // Never clear focus here: if the screen is not ready, the cursor stays visible in the sidebar
+            repeat(FOCUS_RESTORE_ATTEMPTS) { attempt ->
+                delay(FOCUS_RESTORE_STEP_MS)
+                val memory = navController.currentBackStackEntry?.id?.let { focusMemories[it] }
+                val exact = attempt < FOCUS_RESTORE_EXACT_ATTEMPTS
+                val restored = memory?.restore(newestOnly = exact) == true
+                if (!restored && (memory?.hasHistory != true || !exact)) {
+                    runCatching { contentFocusRequester.requestFocus() }
                 }
+                if (!sidebarExpanded) return@LaunchedEffect
             }
         }
 
-        // Intuitive TV Back behavior: Back moves focus into the floating sidebar before exiting
-        BackHandler(enabled = !sidebarExpanded) {
-            focusSidebarActiveItem()
+        LaunchedEffect(isTopLevel) {
+            if (!isTopLevel) sidebarExpanded = false
         }
 
         // Fixed-width AppNavHost alongside a minimized floating icon dock that expands over content:
@@ -579,8 +627,8 @@ fun SintoniaAppShell(
                 .fillMaxSize()
                 .background(SintoniaColors.Background)
                 .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Menu) {
-                        if (sidebarExpanded) dismissSidebarToContent() else focusSidebarActiveItem()
+                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Menu && isTopLevel) {
+                        if (sidebarExpanded) dismissSidebarToContent() else focusSidebarActiveItem(currentRoute)
                         true
                     } else {
                         false
@@ -590,46 +638,59 @@ fun SintoniaAppShell(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = TV_CONTENT_START_PADDING)
+                    .padding(start = if (isTopLevel) TV_CONTENT_START_PADDING else 0.dp)
                     .focusRequester(contentFocusRequester)
-                    .focusRestorer()
                     .focusGroup()
             ) {
                 AppNavHost(modifier = Modifier.fillMaxSize())
             }
 
-            // Subtle non-layout-shifting floating sync status overlay (bottom-end avoids all top headers/controls)
-            SyncStatusFloatingOverlay(
-                syncStatusFlow = rootViewModel.syncStatus,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = 18.dp, end = 24.dp)
-            )
+            if (isTopLevel) {
+                // Subtle non-layout-shifting floating sync status overlay (bottom-end avoids all top headers/controls)
+                SyncStatusFloatingOverlay(
+                    syncStatusFlow = rootViewModel.syncStatus,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(bottom = 18.dp, end = 24.dp)
+                )
 
-            val activeProfileName = (bootstrap as? AppBootstrapState.Ready)?.activeProfileName ?: "Principal"
-            TvFloatingSidebarOverlay(
-                expanded = sidebarExpanded,
-                currentRoute = currentRoute,
-                activeProfileName = activeProfileName,
-                syncStatusFlow = rootViewModel.syncStatus,
-                itemRequesters = railRequesters,
-                onExpandedChanged = { hasFocus ->
-                    sidebarExpanded = hasFocus
-                },
-                onSelectDestination = { dest ->
-                    if (currentRoute != dest.route) {
-                        navigateTop(dest)
-                    }
-                    dismissSidebarToContent()
-                },
-                onOpenProfiles = {
-                    focusManager.clearFocus(force = true)
-                    sidebarExpanded = false
-                    navController.navigate(Routes.PROFILE_PICKER)
-                },
-                onTriggerSync = rootViewModel::triggerCatalogSync,
-                onDismiss = ::dismissSidebarToContent
-            )
+                val activeProfileName = (bootstrap as? AppBootstrapState.Ready)?.activeProfileName ?: "Principal"
+                TvFloatingSidebarOverlay(
+                    expanded = sidebarExpanded,
+                    currentRoute = currentRoute,
+                    activeProfileName = activeProfileName,
+                    syncStatusFlow = rootViewModel.syncStatus,
+                    itemRequesters = railRequesters,
+                    onExpandedChanged = { hasFocus ->
+                        sidebarExpanded = hasFocus
+                    },
+                    onSelectDestination = { dest ->
+                        if (currentRoute != dest.route) {
+                            navigateTop(dest)
+                        }
+                        dismissSidebarToContent()
+                    },
+                    onOpenProfiles = {
+                        focusManager.clearFocus(force = true)
+                        sidebarExpanded = false
+                        navController.navigate(Routes.PROFILE_PICKER)
+                    },
+                    onTriggerSync = rootViewModel::triggerCatalogSync,
+                    onDismiss = ::dismissSidebarToContent
+                )
+            }
+        }
+    } else if (!isTopLevel) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SintoniaColors.Background)
+                .then(
+                    if (!isPlayerRoute) Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                    else Modifier
+                )
+        ) {
+            AppNavHost(modifier = Modifier.fillMaxSize())
         }
     } else if (isPhoneLandscape) {
         // Dedicated Phone Landscape shell: pure OLED background edge-to-edge, interactive UI padded inside

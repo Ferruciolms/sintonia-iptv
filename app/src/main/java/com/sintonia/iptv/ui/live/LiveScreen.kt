@@ -1,9 +1,11 @@
 package com.sintonia.iptv.ui.live
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -74,6 +78,7 @@ import com.sintonia.iptv.ui.components.CategorySidebar
 import com.sintonia.iptv.ui.components.FocusableCard
 import com.sintonia.iptv.ui.components.Formatters
 import com.sintonia.iptv.ui.components.MobileCategoryDropdown
+import com.sintonia.iptv.ui.components.OnValueChanged
 import com.sintonia.iptv.ui.components.PinDialog
 import com.sintonia.iptv.ui.components.SidebarCategoryItem
 import com.sintonia.iptv.ui.components.TvPrimaryButton
@@ -112,9 +117,14 @@ fun LiveScreen(
         }
     }
 
-    LaunchedEffect(state.selectedCategoryId) {
+    OnValueChanged("${state.selectedCategoryId}") {
         listState.scrollToItem(0)
     }
+
+    // TV: first Back returns the cursor to the categories, the next one opens the sidebar
+    var contentHasFocus by remember { mutableStateOf(false) }
+    var categoryFocusRequest by remember { mutableIntStateOf(0) }
+    BackHandler(enabled = isTv && contentHasFocus) { categoryFocusRequest++ }
 
     var pendingPinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pinError by remember { mutableStateOf<String?>(null) }
@@ -190,7 +200,8 @@ fun LiveScreen(
                     requestProtected(viewModel.isCategoryLocked(catId)) {
                         viewModel.selectCategory(catId)
                     }
-                }
+                },
+                focusSelectedRequest = categoryFocusRequest
             )
 
             Box(
@@ -198,6 +209,8 @@ fun LiveScreen(
                     .weight(1f)
                     .fillMaxHeight()
                     .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .onFocusChanged { contentHasFocus = it.hasFocus }
+                    .focusGroup()
             ) {
                 if (state.isLoading) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))

@@ -3,9 +3,11 @@ package com.sintonia.iptv.ui.series
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -104,6 +108,7 @@ import com.sintonia.iptv.ui.components.CategorySidebar
 import com.sintonia.iptv.ui.components.HistoryItemOptionsDialog
 import com.sintonia.iptv.ui.components.FocusableCard
 import com.sintonia.iptv.ui.components.MobileCategoryDropdown
+import com.sintonia.iptv.ui.components.OnValueChanged
 import com.sintonia.iptv.ui.components.PosterCard
 import com.sintonia.iptv.ui.components.SidebarCategoryItem
 import com.sintonia.iptv.ui.components.TvPrimaryButton
@@ -205,7 +210,7 @@ class SeriesViewModel @Inject constructor(
                         historyCount = snap.watchedIds.size
                     )
                 }
-                reloadFirstPage(showSpinnerIfEmpty = _uiState.value.series.isEmpty())
+                reloadFirstPage(showSpinnerIfEmpty = _uiState.value.series.isEmpty(), keepDepth = true)
             }
         }
     }
@@ -265,16 +270,18 @@ class SeriesViewModel @Inject constructor(
         }
     }
 
-    private fun reloadFirstPage(showSpinnerIfEmpty: Boolean) {
+    /** [keepDepth] reloads as many items as were already paged in, so the grid keeps its position. */
+    private fun reloadFirstPage(showSpinnerIfEmpty: Boolean, keepDepth: Boolean = false) {
         val pid = activeProviderId
         if (pid == null) {
             _uiState.update { it.copy(series = emptyList(), isLoading = false, hasMore = false) }
             return
         }
         val st = _uiState.value
+        val pageLimit = if (keepDepth) maxOf(PAGE_SIZE, currentOffset) else PAGE_SIZE
         pageJob?.cancel()
         pageJob = viewModelScope.launch {
-            currentOffset = 0
+            if (!keepDepth) currentOffset = 0
             if (showSpinnerIfEmpty) {
                 _uiState.update { it.copy(isLoading = true, isLoadingMore = false) }
             }
@@ -301,7 +308,7 @@ class SeriesViewModel @Inject constructor(
                     categoryId = st.selectedCategoryId,
                     audioTag = st.audioFilter,
                     sortKey = st.sortOrder.name,
-                    limit = PAGE_SIZE,
+                    limit = pageLimit,
                     offset = 0
                 )
             }
@@ -310,7 +317,7 @@ class SeriesViewModel @Inject constructor(
             _uiState.update { cur ->
                 cur.copy(
                     series = visible,
-                    hasMore = firstBatch.size == PAGE_SIZE,
+                    hasMore = firstBatch.size == pageLimit,
                     isLoading = false,
                     isLoadingMore = false
                 )
@@ -342,9 +349,14 @@ fun SeriesScreen(
     val showSidebar = isTv || isPhoneLandscape
     val gridState = rememberLazyGridState()
 
-    LaunchedEffect(state.selectedCategoryId, state.sortOrder, state.audioFilter) {
+    OnValueChanged("${state.selectedCategoryId}|${state.sortOrder}|${state.audioFilter}") {
         gridState.scrollToItem(0)
     }
+
+    // TV: first Back returns the cursor to the categories, the next one opens the sidebar
+    var contentHasFocus by remember { mutableStateOf(false) }
+    var categoryFocusRequest by remember { mutableIntStateOf(0) }
+    BackHandler(enabled = isTv && contentHasFocus) { categoryFocusRequest++ }
 
     val sidebarItems = remember(state.categories, state.categoryCounts, state.totalSeriesCount, state.historyCount) {
         buildList {
@@ -374,7 +386,8 @@ fun SeriesScreen(
                 items = sidebarItems,
                 selectedId = state.selectedCategoryId,
                 onSelect = viewModel::selectCategory,
-                compact = isPhoneLandscape
+                compact = isPhoneLandscape,
+                focusSelectedRequest = categoryFocusRequest
             )
         }
 
@@ -382,6 +395,8 @@ fun SeriesScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .onFocusChanged { contentHasFocus = it.hasFocus }
+                .focusGroup()
         ) {
             if (!showSidebar) {
                 MobileCategoryDropdown(

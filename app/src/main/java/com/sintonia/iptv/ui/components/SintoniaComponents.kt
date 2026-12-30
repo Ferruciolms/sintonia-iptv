@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,6 +135,7 @@ fun FocusableCard(
                 else Modifier
             )
             .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
+            .rememberTvFocus()
             .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
         content = content
@@ -163,6 +165,7 @@ fun TvPrimaryButton(
         color = bg,
         border = if (focused) BorderStroke(2.5.dp, SintoniaColors.Secondary) else null,
         modifier = modifier
+            .rememberTvFocus()
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .clickable(enabled = enabled, interactionSource = interactionSource, indication = null, onClick = onClick)
     ) {
@@ -210,6 +213,7 @@ fun TvSecondaryButton(
             color = if (focused) Color.White else SintoniaColors.Border
         ),
         modifier = modifier
+            .rememberTvFocus()
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .clickable(enabled = enabled, interactionSource = interactionSource, indication = null, onClick = onClick)
     ) {
@@ -259,6 +263,7 @@ fun TvToggleRow(
                 if (focused) Modifier.border(2.dp, Color.White, shape)
                 else Modifier
             )
+            .rememberTvFocus()
             .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null) {
                 onCheckedChange(!checked)
@@ -398,6 +403,7 @@ fun PosterCard(
         modifier = modifier
             .width(width)
             .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
+            .rememberTvFocus()
             .focusable(interactionSource = interactionSource)
             .then(
                 if (onLongClick != null) {
@@ -577,6 +583,7 @@ fun LandscapeMediaCard(
         modifier = modifier
             .width(width)
             .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
+            .rememberTvFocus()
             .focusable(interactionSource = interactionSource)
             .then(
                 if (onLongClick != null) {
@@ -767,6 +774,7 @@ fun CategoryPill(
         color = bg,
         border = border,
         modifier = modifier
+            .rememberTvFocus()
             .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
     ) {
@@ -961,6 +969,7 @@ fun SintoniaTextField(
             ),
             modifier = modifier
                 .focusRequester(wrapperFocusRequester)
+                .rememberTvFocus()
                 .onPreviewKeyEvent { keyEvent ->
                     if (enabled && keyEvent.type == KeyEventType.KeyUp &&
                         (keyEvent.key == Key.DirectionCenter || keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
@@ -1117,6 +1126,18 @@ fun HistoryItemOptionsDialog(
                         .focusRequester(removeFocus)
                 )
             }
+        }
+    }
+}
+
+/** Runs [action] when [key] changes, but not when the screen is merely shown again. */
+@Composable
+fun OnValueChanged(key: String, action: suspend () -> Unit) {
+    var applied by rememberSaveable { mutableStateOf(key) }
+    LaunchedEffect(key) {
+        if (key != applied) {
+            applied = key
+            action()
         }
     }
 }

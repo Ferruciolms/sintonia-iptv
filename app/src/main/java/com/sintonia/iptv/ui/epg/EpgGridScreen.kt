@@ -91,6 +91,7 @@ import com.sintonia.iptv.ui.components.MobileCategoryDropdown
 import com.sintonia.iptv.ui.components.SidebarCategoryItem
 import com.sintonia.iptv.ui.components.TvPrimaryButton
 import com.sintonia.iptv.ui.components.TvSecondaryButton
+import com.sintonia.iptv.ui.components.rememberTvFocus
 import com.sintonia.iptv.ui.theme.LocalIsTv
 import com.sintonia.iptv.ui.theme.SintoniaColors
 import kotlinx.coroutines.delay
@@ -563,6 +564,7 @@ private fun EpgWindowChannelRow(
                 .width(channelColWidth)
                 .fillMaxHeight()
                 .background(if (channelFocused) Color.White else SintoniaColors.Surface)
+                .rememberTvFocus()
                 .focusable(interactionSource = channelInteraction)
                 .clickable(interactionSource = channelInteraction, indication = null, onClick = onChannelClick)
                 .padding(horizontal = 8.dp)
@@ -701,6 +703,7 @@ private fun EpgProgramCell(
             .background(bg)
             .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(8.dp))
             .onFocusChanged { if (it.isFocused) onFocused() }
+            .rememberTvFocus()
             .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp)
