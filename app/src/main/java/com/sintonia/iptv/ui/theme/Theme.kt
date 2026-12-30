@@ -33,7 +33,7 @@ object SintoniaColors {
     val Warning = Color(0xFFFFD60A)
     val TextPrimary = Color(0xFFF5F5F7)
     val TextSecondary = Color(0xFF98989F)
-    val TextMuted = Color(0xFF636366)
+    val TextMuted = Color(0xFF8A8A90)
     val Border = Color(0x1FFFFFFF)
 }
 
@@ -112,8 +112,8 @@ private val SintoniaTypography = Typography(
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 14.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp
     )
 )
 
