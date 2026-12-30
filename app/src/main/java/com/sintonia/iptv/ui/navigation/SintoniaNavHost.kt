@@ -26,9 +26,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
@@ -694,7 +692,7 @@ fun SintoniaAppShell(
         }
     } else if (isPhoneLandscape) {
         // Dedicated Phone Landscape shell: pure OLED background edge-to-edge, interactive UI padded inside
-        // safeDrawing insets (camera cutout, status bar & navigation bar) with a compact scrollable touch rail.
+        // safeDrawing insets (camera cutout, status bar & navigation bar) with a compact touch rail.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1069,28 +1067,30 @@ private fun PhoneLandscapeTouchRail(
     onTriggerSync: () -> Unit
 ) {
     val syncStatus by syncStatusFlow.collectAsStateWithLifecycle()
+    // No scrolling: the buttons share the height, so Settings and Sync are never out of sight
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier
             .fillMaxHeight()
             .width(56.dp)
             .background(Color(0xFF07070A))
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 6.dp, vertical = 8.dp)
+            .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
         PhoneRailIconButton(
             icon = Icons.Rounded.Person,
             contentDescription = "Perfis",
             selected = false,
-            onClick = onOpenProfiles
+            onClick = onOpenProfiles,
+            modifier = Modifier.weight(1f, fill = false)
         )
         TopDestination.entries.forEach { dest ->
             PhoneRailIconButton(
                 icon = dest.icon,
                 contentDescription = dest.label,
                 selected = currentRoute == dest.route,
-                onClick = { onSelectDestination(dest) }
+                onClick = { onSelectDestination(dest) },
+                modifier = Modifier.weight(1f, fill = false)
             )
         }
         PhoneRailIconButton(
@@ -1098,7 +1098,8 @@ private fun PhoneLandscapeTouchRail(
             contentDescription = "Atualizar catálogo",
             selected = syncStatus.isRunning,
             tintOverride = if (syncStatus.isRunning) SintoniaColors.Secondary else null,
-            onClick = { if (!syncStatus.isRunning) onTriggerSync() }
+            onClick = { if (!syncStatus.isRunning) onTriggerSync() },
+            modifier = Modifier.weight(1f, fill = false)
         )
     }
 }
@@ -1109,13 +1110,14 @@ private fun PhoneRailIconButton(
     contentDescription: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     tintOverride: Color? = null
 ) {
     val bg = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent
     val fg = tintOverride ?: if (selected) Color.White else SintoniaColors.TextSecondary
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .size(42.dp)
             .clip(RoundedCornerShape(11.dp))
             .background(bg)
