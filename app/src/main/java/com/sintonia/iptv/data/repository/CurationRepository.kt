@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.sintonia.iptv.data.security.SecretCipher
+import com.sintonia.iptv.data.remote.xtream.StreamUrlBuilder
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,7 +30,8 @@ data class CuratedCategory(
 class CurationRepository @Inject constructor(
     private val catalogDao: CatalogDao,
     private val curationDao: CurationDao,
-    private val epgDao: EpgDao
+    private val epgDao: EpgDao,
+    private val cipher: SecretCipher
 ) {
     fun observeCuratedCategories(
         providerId: Long,
@@ -176,7 +179,7 @@ class CurationRepository @Inject constructor(
             ExtraEpgSourceEntity(
                 providerId = providerId,
                 name = name.trim().ifBlank { "EPG Extra" },
-                url = cleanUrl,
+                url = cipher.encrypt(StreamUrlBuilder.sourceUrl(cleanUrl)),
                 enabled = true
             )
         )

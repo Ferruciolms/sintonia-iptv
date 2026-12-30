@@ -126,6 +126,12 @@ interface CurationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertExtraEpgSource(source: ExtraEpgSourceEntity): Long
 
+    @Query("SELECT * FROM extra_epg_sources WHERE providerId = :providerId AND url NOT LIKE 'enc:v1:%'")
+    suspend fun getLegacyExtraEpgSources(providerId: Long): List<ExtraEpgSourceEntity>
+
+    @Query("UPDATE extra_epg_sources SET url = :url WHERE id = :id")
+    suspend fun protectExtraEpgSource(id: Long, url: String)
+
     @Query("UPDATE extra_epg_sources SET enabled = :enabled WHERE id = :id")
     suspend fun setExtraEpgSourceEnabled(id: Long, enabled: Boolean)
 
@@ -458,6 +464,10 @@ interface CatalogDao {
     @Query("DELETE FROM movies WHERE providerId = :providerId")
     suspend fun deleteAllMovies(providerId: Long)
 
+    // Provider IDs are generated positive. Negative IDs isolate incomplete VOD batches.
+    @Query("UPDATE movies SET providerId = :providerId WHERE providerId = -:providerId")
+    suspend fun publishStagedMovies(providerId: Long)
+
     // --- Series & Episodes ---
     @Query("SELECT * FROM series WHERE providerId = :providerId ORDER BY lastModifiedEpochSec DESC, name ASC")
     fun observeSeries(providerId: Long): Flow<List<SeriesEntity>>
@@ -605,6 +615,9 @@ interface CatalogDao {
     @Query("DELETE FROM episodes WHERE providerId = :providerId AND seriesId = :seriesId")
     suspend fun deleteEpisodesForSeries(providerId: Long, seriesId: Long)
 
+    @Query("DELETE FROM episodes WHERE providerId = :providerId AND seriesId IN (:ids)")
+    suspend fun deleteEpisodesForSeriesIds(providerId: Long, ids: List<Long>)
+
     @Query("DELETE FROM episodes WHERE providerId = :providerId")
     suspend fun deleteAllEpisodes(providerId: Long)
 
@@ -615,6 +628,7 @@ interface CatalogDao {
         deleteCategories(providerId, ContentType.SERIES)
         deleteAllChannels(providerId)
         deleteAllMovies(providerId)
+        deleteAllMovies(-providerId)
         deleteAllSeries(providerId)
         deleteAllEpisodes(providerId)
     }
@@ -743,6 +757,21 @@ interface UserStateDao {
         profileId: Long = DefaultIds.DEFAULT_PROFILE_ID,
         updatedAt: Long = System.currentTimeMillis()
     )
+
+    @Query("SELECT * FROM favorites WHERE providerId = :providerId AND profileId = :profileId AND contentType = :contentType AND contentId = :contentId")
+    suspend fun findFavorite(providerId: Long, profileId: Long, contentType: String, contentId: Long): FavoriteEntity?
+
+    @Transaction
+    suspend fun toggleFavorite(providerId: Long, profileId: Long, contentType: String, contentId: Long): Boolean {
+        val current = findFavorite(providerId, profileId, contentType, contentId)
+        val now = maxOf(System.currentTimeMillis(), (current?.updatedAt ?: 0L) + 1L)
+        if (current != null && !current.isDeleted) {
+            removeFavorite(providerId, contentType, contentId, profileId, now)
+            return false
+        }
+        addFavorite(FavoriteEntity(providerId, contentType, contentId, addedAt = now, profileId = profileId, updatedAt = now))
+        return true
+    }
 
     @Query("DELETE FROM favorites WHERE providerId = :providerId")
     suspend fun deleteFavoritesForProvider(providerId: Long)
@@ -922,6 +951,9 @@ interface EpgReminderDao {
     )
     suspend fun getPendingAfter(nowMs: Long): List<EpgReminderEntity>
 
+    @Query("SELECT * FROM epg_reminders WHERE id = :id AND isTriggered = 1")
+    suspend fun getTriggered(id: Long): EpgReminderEntity?
+
     @Query("SELECT * FROM epg_reminders WHERE providerId = :providerId")
     suspend fun getAllForProvider(providerId: Long): List<EpgReminderEntity>
 
@@ -937,8 +969,8 @@ interface EpgReminderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(reminder: EpgReminderEntity): Long
 
-    @Query("UPDATE epg_reminders SET isTriggered = 1 WHERE id = :id")
-    suspend fun markTriggered(id: Long)
+    @Query("UPDATE epg_reminders SET isTriggered = 1 WHERE id = :id AND isTriggered = 0")
+    suspend fun markTriggered(id: Long): Int
 
     @Query("DELETE FROM epg_reminders WHERE id = :id")
     suspend fun deleteById(id: Long)

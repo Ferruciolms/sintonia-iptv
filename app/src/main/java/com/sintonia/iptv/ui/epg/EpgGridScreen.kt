@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -381,8 +380,7 @@ fun EpgGridScreen(
                     }
                 }
 
-                // Single outer BoxWithConstraints avoids SubcomposeLayout per row in LazyColumn!
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     val trackWidth = mobileTrackWidth
                     val rowState = rememberLazyListState()
                     LaunchedEffect(rowState, state.channels) {

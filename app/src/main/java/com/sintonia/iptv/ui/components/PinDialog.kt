@@ -3,7 +3,16 @@ package com.sintonia.iptv.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.sintonia.iptv.ui.theme.LocalIsTv
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +20,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +48,32 @@ import androidx.compose.ui.window.Dialog
 import com.sintonia.iptv.ui.theme.SintoniaColors
 
 @Composable
+fun VerifyPinDialog(
+    verify: suspend (String) -> Boolean,
+    onVerified: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    PinDialog(
+        title = "Controle parental",
+        subtitle = "Digite o PIN atual para continuar",
+        errorMessage = error,
+        onPinEntered = { pin ->
+            if (!checking) {
+                checking = true
+                scope.launch {
+                    if (verify(pin)) onVerified() else error = "PIN incorreto."
+                    checking = false
+                }
+            }
+        },
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
 fun PinDialog(
     title: String,
     subtitle: String = "Digite o PIN de 4 dígitos",
@@ -60,6 +94,11 @@ fun PinDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
+        BackHandler(onBack = onDismiss)
+        val firstKey = remember { FocusRequester() }
+        if (LocalIsTv.current) {
+            LaunchedEffect(Unit) { firstKey.requestFocus() }
+        }
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = SintoniaColors.SurfaceGlass,
@@ -70,7 +109,9 @@ fun PinDialog(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
                     .width(320.dp)
-                    .padding(24.dp)
+                    .focusGroup()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp)
             ) {
                 Icon(Icons.Rounded.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
                 Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
@@ -108,6 +149,7 @@ fun PinDialog(
                             row.forEach { key ->
                                 PinKeyButton(
                                     key = key,
+                                    modifier = if (key == "1") Modifier.focusRequester(firstKey) else Modifier,
                                     onClick = {
                                         when (key) {
                                             "C" -> digits = ""
@@ -130,7 +172,7 @@ fun PinDialog(
 }
 
 @Composable
-private fun PinKeyButton(key: String, onClick: () -> Unit) {
+private fun PinKeyButton(key: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val bg = if (focused) Color.White else SintoniaColors.SurfaceElevated
@@ -138,11 +180,10 @@ private fun PinKeyButton(key: String, onClick: () -> Unit) {
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .size(width = 74.dp, height = 52.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
-            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
     ) {
         if (key == "DEL") {

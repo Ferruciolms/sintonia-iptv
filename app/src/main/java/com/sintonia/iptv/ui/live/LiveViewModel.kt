@@ -99,7 +99,16 @@ class LiveViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 preferences.settings,
-                parentalLockManager.unlockedUntilMs
+                parentalLockManager.unlockedUntilMs.flatMapLatest { until ->
+                    kotlinx.coroutines.flow.flow {
+                        emit(until)
+                        val remaining = until - System.currentTimeMillis()
+                        if (remaining > 0) {
+                            delay(remaining)
+                            emit(0L)
+                        }
+                    }
+                }
             ) { settings, unlockedUntil -> settings to (unlockedUntil > System.currentTimeMillis()) }
                 .flatMapLatest { (settings, isUnlocked) ->
                     val provider = providerRepository.getActiveProvider()
@@ -191,7 +200,7 @@ class LiveViewModel @Inject constructor(
                             )
                             val totalCount = visibleCats.sumOf { curation.counts[it.categoryId] ?: 0 }
                             val prevFocused = _focusedGroup.value
-                            val resolvedFocused = prevFocused?.takeIf { g -> grouped.any { it.canonicalKey == g.canonicalKey } }
+                            val resolvedFocused = grouped.firstOrNull { it.canonicalKey == prevFocused?.canonicalKey }
                                 ?: grouped.firstOrNull()
                             _focusedGroup.value = resolvedFocused
 
@@ -215,6 +224,8 @@ class LiveViewModel @Inject constructor(
                     }
                 }.collect { state ->
                     _uiState.value = state
+                    val focused = _focusedGroup.value?.primary
+                    if (!state.previewEnabled || (focused != null && isChannelLocked(focused))) stopPreview()
                 }
         }
     }
@@ -227,14 +238,14 @@ class LiveViewModel @Inject constructor(
 
     fun isChannelLocked(channel: ChannelEntity): Boolean {
         val st = _uiState.value
-        if (!st.hasParentalPin || st.isSessionUnlocked) return false
+        if (!st.hasParentalPin || parentalLockManager.isSessionUnlocked()) return false
         return channel.streamId in st.lockedChannelIds || channel.categoryId in st.lockedCategoryIds
     }
 
     fun isCategoryLocked(categoryId: String?): Boolean {
         if (categoryId == null || categoryId == LiveSpecialCategory.FAVORITES || categoryId == LiveSpecialCategory.HISTORY) return false
         val st = _uiState.value
-        if (!st.hasParentalPin || st.isSessionUnlocked) return false
+        if (!st.hasParentalPin || parentalLockManager.isSessionUnlocked()) return false
         return categoryId in st.lockedCategoryIds
     }
 
@@ -247,17 +258,20 @@ class LiveViewModel @Inject constructor(
         }
 
         if (!allowAutoPreview || !_uiState.value.previewEnabled || isChannelLocked(channel)) {
-            previewDebounceJob?.cancel()
+            stopPreview()
             return
         }
+        previewDebounceJob?.cancel()
         if (_previewStream.value?.contentId == channel.streamId) return
+        _previewStream.value = null
 
         // 700ms debounce prevents rapid ExoPlayer/MediaCodec churn on TV devices during D-pad scrolling
-        previewDebounceJob?.cancel()
         previewDebounceJob = viewModelScope.launch {
             delay(700L)
             val provider = providerRepository.getActiveProvider() ?: return@launch
+            if (channel.providerId != provider.id || isChannelLocked(channel)) return@launch
             val stream = catalogRepository.buildLiveStream(provider, channel)
+            if (stream.url.isBlank() || isChannelLocked(channel)) return@launch
             _previewStream.value = stream
         }
     }

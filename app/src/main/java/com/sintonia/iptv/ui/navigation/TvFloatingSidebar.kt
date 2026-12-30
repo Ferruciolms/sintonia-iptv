@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sintonia.iptv.BuildConfig
 import com.sintonia.iptv.sync.ActiveSyncStatus
 import com.sintonia.iptv.ui.theme.LocalLowPerfDevice
 import com.sintonia.iptv.ui.theme.SintoniaColors
@@ -351,6 +352,17 @@ private fun TvSidebarBrandHeader(
                 color = SintoniaColors.TextSecondary,
                 maxLines = 1,
                 softWrap = false,
+                modifier = Modifier.padding(bottom = 2.dp)
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = SintoniaColors.TextSecondary.copy(alpha = 0.8f),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(bottom = 2.dp)
             )
         }

@@ -1,6 +1,8 @@
 package com.sintonia.iptv.ui.components
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -105,13 +107,6 @@ fun UpdateDialog(
         }
     }
 
-    // Move TV D-pad focus to the primary button when the dialog opens or transitions phases
-    LaunchedEffect(phase::class, isTv) {
-        if (isTv) {
-            runCatching { primaryFocusRequester.requestFocus() }
-        }
-    }
-
     val dismissable = phase !is AppUpdatePhase.Verifying
 
     Dialog(
@@ -121,6 +116,10 @@ fun UpdateDialog(
             dismissOnClickOutside = phase is AppUpdatePhase.Available || phase is AppUpdatePhase.Error
         )
     ) {
+        BackHandler(enabled = dismissable, onBack = onDismiss)
+        if (isTv && dismissable) {
+            LaunchedEffect(phase::class) { primaryFocusRequester.requestFocus() }
+        }
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = SintoniaColors.SurfaceGlass,
@@ -130,6 +129,8 @@ fun UpdateDialog(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
                     .widthIn(min = 320.dp, max = 480.dp)
+                    .focusGroup()
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
                 when (phase) {
@@ -221,7 +222,7 @@ fun UpdateDialog(
                             icon = Icons.Rounded.Security,
                             iconTint = SintoniaColors.Secondary,
                             title = "Verificando arquivo…",
-                            subtitle = "Validando assinatura de integridade (SHA-256) do APK."
+                            subtitle = "Conferindo o SHA-256 do APK."
                         )
                         LinearProgressIndicator(
                             color = SintoniaColors.Secondary,

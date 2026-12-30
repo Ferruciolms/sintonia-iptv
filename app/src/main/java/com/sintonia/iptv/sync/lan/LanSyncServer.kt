@@ -138,7 +138,7 @@ class LanSyncServer(
                         val incoming = runCatching {
                             json.decodeFromString<LanSyncPayload>(request.body.toString(Charsets.UTF_8))
                         }.getOrNull()
-                        if (incoming == null) {
+                        if (incoming == null || incoming.deviceId != peerId) {
                             writeJsonResponse(output, 400, "Bad Request", """{"error":"Payload inválido"}""")
                             return
                         }

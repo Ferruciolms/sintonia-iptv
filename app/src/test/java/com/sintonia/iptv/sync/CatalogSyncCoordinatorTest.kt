@@ -14,6 +14,27 @@ import org.junit.Test
 class CatalogSyncCoordinatorTest {
 
     @Test
+    fun nullableInitialSnapshotAndConcurrentSyncAreHandled() = runTest {
+        val coordinator = CatalogSyncCoordinator()
+        val values = mutableListOf<String?>()
+        val data = MutableStateFlow<String?>(null)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val first = launch { coordinator.runCatalogPhase { gate.await() } }
+        advanceUntilIdle()
+        val job = launch { data.gateDuringSync(coordinator.isCatalogSyncing).collect { values.add(it) } }
+        advanceUntilIdle()
+        assertEquals(listOf<String?>(null), values)
+        coordinator.runCatalogPhase { data.value = "new" }
+        assertTrue(coordinator.isCatalogSyncing.value)
+        gate.complete(Unit)
+        first.join()
+        advanceUntilIdle()
+        assertEquals(listOf(null, "new"), values)
+        assertEquals(1L, coordinator.catalogVersion.value)
+        job.cancel()
+    }
+
+    @Test
     fun `gateDuringSync suppresses intermediate updates during sync and emits once after completion`() = runTest {
         val coordinator = CatalogSyncCoordinator()
         val dbFlow = MutableStateFlow("v1_initial")

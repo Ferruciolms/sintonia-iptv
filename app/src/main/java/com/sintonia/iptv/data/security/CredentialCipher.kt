@@ -22,7 +22,7 @@ class CredentialCipher @Inject constructor() : SecretCipher {
     override fun encrypt(plainText: String): String {
         if (plainText.isEmpty()) return ""
         return try {
-            val key = getOrCreateKey()
+            val key = credentialKey
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
             val iv = cipher.iv
@@ -31,7 +31,7 @@ class CredentialCipher @Inject constructor() : SecretCipher {
             System.arraycopy(iv, 0, combined, 0, iv.size)
             System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
             PREFIX_ENC + Base64.encodeToString(combined, Base64.NO_WRAP)
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
             throw IllegalStateException("Falha ao criptografar credencial com AndroidKeyStore", e)
         }
     }
@@ -45,7 +45,7 @@ class CredentialCipher @Inject constructor() : SecretCipher {
                     val iv = data.copyOfRange(0, GCM_IV_LENGTH)
                     val payload = data.copyOfRange(GCM_IV_LENGTH, data.size)
                     val cipher = Cipher.getInstance(TRANSFORMATION)
-                    cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_LENGTH, iv))
+                    cipher.init(Cipher.DECRYPT_MODE, credentialKey, GCMParameterSpec(GCM_TAG_LENGTH, iv))
                     String(cipher.doFinal(payload), Charsets.UTF_8)
                 }
                 cipherText.startsWith(PREFIX_PLAIN) -> {
@@ -54,12 +54,15 @@ class CredentialCipher @Inject constructor() : SecretCipher {
                 }
                 else -> cipherText
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             ""
         }
     }
 
-    private fun getOrCreateKey(): SecretKey {
+    // A catalog may contain thousands of URLs. Reuse the Keystore handle, never the Cipher or IV.
+    private val credentialKey: SecretKey by lazy { loadOrCreateKey() }
+
+    private fun loadOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
         if (existing != null) return existing

@@ -17,7 +17,11 @@ data class GroupedChannel(
     val displayName: String,
     val primary: ChannelEntity,
     val variants: List<ChannelVariant>
-)
+) {
+    // Toggle the variant that lit the heart, even if the preferred quality has changed.
+    fun favoriteTarget(favoriteIds: Set<Long>): Long =
+        variants.firstOrNull { it.channel.streamId in favoriteIds }?.channel?.streamId ?: primary.streamId
+}
 
 /**
  * Consolidates duplicate live channel variants (e.g., "Globo SD", "Globo HD", "Globo FHD", "Globo 4K H265")

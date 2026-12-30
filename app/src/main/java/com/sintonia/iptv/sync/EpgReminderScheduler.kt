@@ -108,6 +108,8 @@ class EpgReminderScheduler @Inject constructor(
         }
     }
 
+    suspend fun getTriggered(reminderId: Long): EpgReminderEntity? = reminderDao.getTriggered(reminderId)
+
     suspend fun cancelReminder(reminderId: Long) {
         cancelAlarm(reminderId)
         reminderDao.deleteById(reminderId)
@@ -131,9 +133,10 @@ class EpgReminderScheduler @Inject constructor(
     suspend fun getDuePendingReminders(nowMs: Long = System.currentTimeMillis()): List<EpgReminderEntity> =
         reminderDao.getPendingAfter(nowMs).filter { it.triggerAtEpochMs <= nowMs }
 
-    suspend fun markTriggered(reminderId: Long) {
-        reminderDao.markTriggered(reminderId)
+    suspend fun markTriggered(reminderId: Long): Boolean {
+        if (reminderDao.markTriggered(reminderId) == 0) return false
         cancelAlarm(reminderId)
+        return true
     }
 
     private fun scheduleAlarm(reminder: EpgReminderEntity) {
@@ -146,12 +149,10 @@ class EpgReminderScheduler @Inject constructor(
             startEpochMs = reminder.startEpochMs
         )
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAtEpochMs, pending)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAtEpochMs, pending)
             } else {
-                am.set(AlarmManager.RTC_WAKEUP, reminder.triggerAtEpochMs, pending)
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAtEpochMs, pending)
             }
         } catch (_: SecurityException) {
             am.set(AlarmManager.RTC_WAKEUP, reminder.triggerAtEpochMs, pending)
@@ -212,10 +213,11 @@ class EpgReminderScheduler @Inject constructor(
 
         fun canPostNotifications(context: Context): Boolean {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                return ContextCompat.checkSelfPermission(
+                val granted = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.POST_NOTIFICATIONS
                 ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return false
             }
             return NotificationManagerCompat.from(context).areNotificationsEnabled()
         }
@@ -242,9 +244,10 @@ class EpgReminderReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                if (reminderId > 0L) {
-                    reminderDao.markTriggered(reminderId)
-                }
+                // Keep it pending for the in-app ticker when notifications are disabled.
+                if (!eventBus.isAppInForeground && !EpgReminderScheduler.canPostNotifications(context)) return@launch
+                // The foreground ticker may already have claimed it, or it may have been deleted.
+                if (reminderId <= 0L || reminderDao.markTriggered(reminderId) == 0) return@launch
 
                 val alert = EpgReminderAlert(
                     reminderId = reminderId,
@@ -273,7 +276,7 @@ class EpgReminderReceiver : BroadcastReceiver() {
         )
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(MainActivity.EXTRA_OPEN_LIVE_CHANNEL_ID, alert.channelId)
+            putExtra(MainActivity.EXTRA_OPEN_REMINDER_ID, alert.reminderId)
         }
         val contentPending = PendingIntent.getActivity(
             context,
@@ -295,8 +298,11 @@ class EpgReminderReceiver : BroadcastReceiver() {
             .addAction(0, "Assistir agora", contentPending)
             .build()
 
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // The permission can change between checking it and posting.
+            if (eventBus.isAppInForeground) eventBus.emit(alert)
         }
     }
 }

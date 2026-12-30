@@ -213,11 +213,10 @@ class AppRootViewModel @Inject constructor(
         viewModelScope.launch {
             while (true) {
                 kotlinx.coroutines.delay(15_000L)
-                if (reminderEventBus.isAppInForeground) {
+                if (reminderEventBus.isAppInForeground && reminderEventBus.activeAlert.value == null) {
                     val due = runCatching { reminderScheduler.getDuePendingReminders() }.getOrDefault(emptyList())
                     val next = due.firstOrNull()
-                    if (next != null) {
-                        reminderScheduler.markTriggered(next.id)
+                    if (next != null && reminderScheduler.markTriggered(next.id)) {
                         reminderEventBus.emit(
                             EpgReminderAlert(
                                 reminderId = next.id,
@@ -265,6 +264,13 @@ class AppRootViewModel @Inject constructor(
         reminderEventBus.isAppInForeground = inForeground
     }
 
+    suspend fun channelForReminder(reminderId: Long): Long? {
+        val reminder = reminderScheduler.getTriggered(reminderId) ?: return null
+        val provider = providerRepository.getProvider(reminder.providerId) ?: return null
+        providerRepository.setActiveProvider(provider.id)
+        return reminder.channelStreamId
+    }
+
     fun dismissReminderAlert(reminderId: Long) {
         reminderEventBus.dismiss(reminderId)
     }
@@ -309,8 +315,8 @@ class AppRootViewModel @Inject constructor(
 @Composable
 fun SintoniaAppShell(
     widthSizeClass: WindowWidthSizeClass,
-    pendingLiveChannelId: Long?,
-    onConsumedPendingChannel: () -> Unit,
+    pendingReminderId: Long?,
+    onConsumedReminder: () -> Unit,
     rootViewModel: AppRootViewModel = hiltViewModel()
 ) {
     val bootstrap by rootViewModel.bootstrap.collectAsStateWithLifecycle()
@@ -340,6 +346,7 @@ fun SintoniaAppShell(
     }
 
     val navController = rememberNavController()
+    val reminderScope = androidx.compose.runtime.rememberCoroutineScope()
     val navBackStack by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStack?.destination?.route
 
@@ -352,17 +359,19 @@ fun SintoniaAppShell(
 
     LaunchedEffect(bootstrap) {
         val ready = bootstrap as? AppBootstrapState.Ready ?: return@LaunchedEffect
-        if (!consumedAutoLaunch && pendingLiveChannelId == null && ready.autoLaunchChannelId != null && ready.autoLaunchChannelId > 0L) {
+        if (!consumedAutoLaunch && pendingReminderId == null && ready.autoLaunchChannelId != null && ready.autoLaunchChannelId > 0L) {
             consumedAutoLaunch = true
             navController.navigate(Routes.playerLive(ready.autoLaunchChannelId))
         }
     }
 
-    LaunchedEffect(pendingLiveChannelId, bootstrap) {
-        if (pendingLiveChannelId != null && pendingLiveChannelId > 0L && bootstrap is AppBootstrapState.Ready) {
+    LaunchedEffect(pendingReminderId, bootstrap is AppBootstrapState.Ready) {
+        if (pendingReminderId != null && pendingReminderId > 0L && bootstrap is AppBootstrapState.Ready) {
             consumedAutoLaunch = true
-            navController.navigate(Routes.playerLive(pendingLiveChannelId))
-            onConsumedPendingChannel()
+            rootViewModel.channelForReminder(pendingReminderId)?.let { id ->
+                navController.navigate(Routes.playerLive(id))
+            }
+            onConsumedReminder()
         }
     }
 
@@ -846,7 +855,11 @@ fun SintoniaAppShell(
         alertFlow = rootViewModel.activeReminderAlert,
         onWatchChannel = { alert ->
             rootViewModel.dismissReminderAlert(alert.reminderId)
-            navController.navigate(Routes.playerLive(alert.channelId))
+            reminderScope.launch {
+                rootViewModel.channelForReminder(alert.reminderId)?.let { id ->
+                    navController.navigate(Routes.playerLive(id))
+                }
+            }
         },
         onDismiss = { alert ->
             rootViewModel.dismissReminderAlert(alert.reminderId)

@@ -41,6 +41,11 @@ class CatalogRepository @Inject constructor(
     private val cipher: SecretCipher,
     private val preferences: AppPreferences
 ) {
+    private inline fun xtreamUrl(provider: ProviderEntity, build: (String) -> String): String {
+        val password = cipher.decrypt(provider.encryptedPassword)
+        return if (password.isEmpty()) "" else build(password)
+    }
+
     fun observeCategories(providerId: Long, contentType: String): Flow<List<CategoryEntity>> =
         catalogDao.observeCategories(providerId, contentType)
 
@@ -152,14 +157,16 @@ class CatalogRepository @Inject constructor(
         val settings = preferences.settings.first()
         val chosenFormat = formatOverride?.takeIf { it.isNotBlank() } ?: settings.liveStreamFormat
         val url = when {
-            channel.directUrl.isNotBlank() -> channel.directUrl
-            provider.type == ProviderType.XTREAM -> StreamUrlBuilder.live(
-                baseUrl = provider.serverUrl,
-                username = provider.username,
-                password = cipher.decrypt(provider.encryptedPassword),
-                streamId = channel.streamId,
-                ext = chosenFormat
-            )
+            channel.directUrl.isNotBlank() -> cipher.decrypt(channel.directUrl)
+            provider.type == ProviderType.XTREAM -> xtreamUrl(provider) { password ->
+                StreamUrlBuilder.live(
+                    baseUrl = provider.serverUrl,
+                    username = provider.username,
+                    password = password,
+                    streamId = channel.streamId,
+                    ext = chosenFormat
+                )
+            }
             else -> channel.directUrl
         }
         return PlayableStream(
@@ -171,7 +178,7 @@ class CatalogRepository @Inject constructor(
             categoryId = channel.categoryId,
             isLive = true,
             userAgent = channel.userAgent ?: settings.userAgent,
-            referrer = channel.referrer
+            referrer = channel.referrer?.let(cipher::decrypt)
         )
     }
 
@@ -184,17 +191,19 @@ class CatalogRepository @Inject constructor(
     ): PlayableStream {
         val settings = preferences.settings.first()
         val url = if (provider.type == ProviderType.XTREAM) {
-            StreamUrlBuilder.timeshift(
-                baseUrl = provider.serverUrl,
-                username = provider.username,
-                password = cipher.decrypt(provider.encryptedPassword),
-                streamId = channel.streamId,
-                startUtcEpochMs = startEpochMs,
-                durationMinutes = durationMinutes,
-                serverTimezone = provider.serverTimezone
-            )
+            xtreamUrl(provider) { password ->
+                StreamUrlBuilder.timeshift(
+                    baseUrl = provider.serverUrl,
+                    username = provider.username,
+                    password = password,
+                    streamId = channel.streamId,
+                    startUtcEpochMs = startEpochMs,
+                    durationMinutes = durationMinutes,
+                    serverTimezone = provider.serverTimezone
+                )
+            }
         } else {
-            channel.directUrl
+            cipher.decrypt(channel.directUrl)
         }
         return PlayableStream(
             url = url,
@@ -207,7 +216,7 @@ class CatalogRepository @Inject constructor(
             isLive = false,
             isCatchup = true,
             userAgent = channel.userAgent ?: settings.userAgent,
-            referrer = channel.referrer
+            referrer = channel.referrer?.let(cipher::decrypt)
         )
     }
 
@@ -218,14 +227,16 @@ class CatalogRepository @Inject constructor(
     ): PlayableStream {
         val settings = preferences.settings.first()
         val url = when {
-            movie.directUrl.isNotBlank() -> movie.directUrl
-            provider.type == ProviderType.XTREAM -> StreamUrlBuilder.movie(
-                baseUrl = provider.serverUrl,
-                username = provider.username,
-                password = cipher.decrypt(provider.encryptedPassword),
-                streamId = movie.streamId,
-                ext = movie.containerExtension
-            )
+            movie.directUrl.isNotBlank() -> cipher.decrypt(movie.directUrl)
+            provider.type == ProviderType.XTREAM -> xtreamUrl(provider) { password ->
+                StreamUrlBuilder.movie(
+                    baseUrl = provider.serverUrl,
+                    username = provider.username,
+                    password = password,
+                    streamId = movie.streamId,
+                    ext = movie.containerExtension
+                )
+            }
             else -> movie.directUrl
         }
         return PlayableStream(
@@ -251,14 +262,16 @@ class CatalogRepository @Inject constructor(
     ): PlayableStream {
         val settings = preferences.settings.first()
         val url = when {
-            episode.directUrl.isNotBlank() -> episode.directUrl
-            provider.type == ProviderType.XTREAM -> StreamUrlBuilder.episode(
-                baseUrl = provider.serverUrl,
-                username = provider.username,
-                password = cipher.decrypt(provider.encryptedPassword),
-                episodeId = episode.episodeId,
-                ext = episode.containerExtension
-            )
+            episode.directUrl.isNotBlank() -> cipher.decrypt(episode.directUrl)
+            provider.type == ProviderType.XTREAM -> xtreamUrl(provider) { password ->
+                StreamUrlBuilder.episode(
+                    baseUrl = provider.serverUrl,
+                    username = provider.username,
+                    password = password,
+                    episodeId = episode.episodeId,
+                    ext = episode.containerExtension
+                )
+            }
             else -> episode.directUrl
         }
         return PlayableStream(

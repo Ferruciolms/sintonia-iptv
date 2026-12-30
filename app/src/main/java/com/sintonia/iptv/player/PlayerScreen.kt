@@ -119,11 +119,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -165,6 +163,30 @@ private data class PlaybackProgressSnapshot(
     val durationMs: Long = 0L
 )
 
+/** The decoder can fail before Media3 exposes a video format, even while audio is playing. */
+@Composable
+internal fun FirstFrameWatchdog(
+    playbackState: Int,
+    hasLiveAlternatives: Boolean,
+    videoFormat: () -> Format?,
+    onTimeout: (Int, Int, String?) -> Unit
+) {
+    val latestTimeout by rememberUpdatedState(onTimeout)
+    val latestFormat by rememberUpdatedState(videoFormat)
+    LaunchedEffect(playbackState, hasLiveAlternatives) {
+        when (playbackState) {
+            Player.STATE_READY -> delay(StreamResiliencePolicy.FIRST_FRAME_TIMEOUT_MS)
+            Player.STATE_BUFFERING -> {
+                if (!hasLiveAlternatives) return@LaunchedEffect
+                delay(StreamResiliencePolicy.LIVE_STARTUP_TIMEOUT_MS)
+            }
+            else -> return@LaunchedEffect
+        }
+        val format = latestFormat()
+        latestTimeout(format?.width ?: 0, format?.height ?: 0, format?.sampleMimeType)
+    }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
@@ -200,8 +222,10 @@ fun PlayerScreen(
     val isMenuOpen = controlsVisible || showChannelDrawer || showTrackDialog || showSpeedDialog || showVariantDialog
     val keyDispatcher = remember { TvPlayerKeyDispatcher() }
 
-    var isPlaying by remember { mutableStateOf(true) }
-    var isBuffering by remember { mutableStateOf(true) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var mediaState by remember { mutableIntStateOf(Player.STATE_IDLE) }
+    val isBuffering = mediaState == Player.STATE_BUFFERING
+    var playbackRequested by remember { mutableStateOf(false) }
     var hasRenderedFirstFrame by remember { mutableStateOf(false) }
     var isSeekableStream by remember { mutableStateOf(false) }
     var hasVodDuration by remember { mutableStateOf(false) }
@@ -246,10 +270,19 @@ fun PlayerScreen(
         )
     }
 
+    if (state.requiresPin) {
+        com.sintonia.iptv.ui.components.VerifyPinDialog(
+            verify = viewModel::verifyPin,
+            onVerified = viewModel::resumeProtectedPlayback,
+            onDismiss = onBack
+        )
+    }
+
     val stream = state.stream
     // Reuse the same ExoPlayer + MediaCodec pipeline across channel zaps with identical profile/headers!
     val hasStream = stream != null
-    val exoPlayer = remember(hasStream, stream?.isLive, stream?.userAgent, stream?.referrer, state.bufferProfile) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val exoPlayer = remember(lifecycleOwner, hasStream, stream?.isLive, stream?.userAgent, stream?.referrer, state.bufferProfile) {
         if (stream == null) null
         else viewModel.playerFactory.createPlayer(
             isLive = stream.isLive,
@@ -259,25 +292,31 @@ fun PlayerScreen(
         )
     }
 
-    LaunchedEffect(exoPlayer, stream?.url, state.retryNonce) {
+    LaunchedEffect(exoPlayer, stream?.contentId, stream?.url, state.retryNonce) {
         val player = exoPlayer ?: return@LaunchedEffect
         val activeStream = stream ?: return@LaunchedEffect
-        isBuffering = true
+        mediaState = Player.STATE_IDLE
         hasRenderedFirstFrame = false
         hasVodDuration = false
         player.stop()
+        if (activeStream.url.isBlank()) {
+            viewModel.onStreamUnavailable()
+            return@LaunchedEffect
+        }
         player.setMediaItem(viewModel.playerFactory.buildMediaItem(activeStream.url, activeStream.title))
         if (activeStream.resumePositionMs > 0L) {
             player.seekTo(activeStream.resumePositionMs)
         }
         player.playWhenReady = true
         player.prepare()
+        playbackRequested = player.playWhenReady
+        mediaState = player.playbackState
     }
 
     val latestNextEpisode by rememberUpdatedState(state.nextEpisode)
     val latestNextEpDismissedForId by rememberUpdatedState(nextEpDismissedForId)
 
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(exoPlayer, lifecycleOwner) {
         val player = exoPlayer ?: return@DisposableEffect onDispose {}
         val session = runCatching {
             MediaSession.Builder(context, player).setId("sintonia_${System.nanoTime()}").build()
@@ -285,7 +324,7 @@ fun PlayerScreen(
 
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING
+                mediaState = playbackState
                 isSeekableStream = player.isCurrentMediaItemSeekable
                 if (playbackState == Player.STATE_READY) {
                     val dur = player.duration.coerceAtLeast(0L)
@@ -298,6 +337,10 @@ fun PlayerScreen(
                 if (playbackState == Player.STATE_ENDED && latestNextEpisode != null && latestNextEpDismissedForId != latestNextEpisode?.episodeId) {
                     viewModel.playNextEpisode()
                 }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                playbackRequested = playWhenReady
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -316,50 +359,43 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                isBuffering = false
+                mediaState = Player.STATE_IDLE
                 viewModel.onPlaybackError(error.localizedMessage ?: "Falha na reprodução do stream.")
             }
         }
         player.addListener(listener)
+        // Leaving the app (Home button, another app, screen off) stops the sound and frees the decoder.
+        // Picture-in-picture only pauses the Activity, so it keeps playing.
+        val isLive = stream?.isLive == true
+        var resumeOnStart = false
+        var stoppedInBackground = false
+        val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    resumeOnStart = player.playWhenReady
+                    stoppedInBackground = true
+                    player.pause()
+                    player.stop()
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> if (stoppedInBackground) {
+                    stoppedInBackground = false
+                    // Live returns to the live edge instead of where it was left
+                    if (isLive) player.seekToDefaultPosition()
+                    player.prepare()
+                    if (resumeOnStart) player.play()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
 
         onDispose {
             viewModel.saveProgress(player.currentPosition, player.duration.coerceAtLeast(0L))
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             player.removeListener(listener)
             session?.release()
             player.release()
         }
-    }
-
-    // Leaving the app (Home button, another app, screen off) stops the sound and frees the decoder.
-    // Picture-in-picture only pauses the Activity, so it keeps playing.
-    val backgroundOwner = LocalLifecycleOwner.current
-    DisposableEffect(exoPlayer, backgroundOwner) {
-        val player = exoPlayer ?: return@DisposableEffect onDispose {}
-        val isLive = stream?.isLive == true
-        var stopped = false
-        var wasPlaying = false
-        val observer = LifecycleEventObserver { _, event ->
-            when {
-                // Read the state before any ON_STOP handler pauses the player
-                event == Lifecycle.Event.ON_PAUSE -> wasPlaying = player.playWhenReady
-                event == Lifecycle.Event.ON_STOP -> {
-                    stopped = true
-                    player.playWhenReady = false
-                    player.stop()
-                }
-                event == Lifecycle.Event.ON_START && stopped -> {
-                    stopped = false
-                    // Live returns to the live edge; films and episodes wait paused where they were
-                    if (isLive) {
-                        player.seekToDefaultPosition()
-                        player.playWhenReady = wasPlaying
-                    }
-                    player.prepare()
-                }
-            }
-        }
-        backgroundOwner.lifecycle.addObserver(observer)
-        onDispose { backgroundOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(exoPlayer, state.playbackSpeed) {
@@ -381,20 +417,24 @@ fun PlayerScreen(
         }
     }
 
-    // Detect silent black-screen decoding failures (e.g. unsupported HEVC Main10 / 4K profile on TV sticks)
-    LaunchedEffect(exoPlayer, stream?.url, state.retryNonce, hasRenderedFirstFrame, isBuffering, state.errorMessage, state.reconnectMessage) {
-        val player = exoPlayer ?: return@LaunchedEffect
-        if (hasRenderedFirstFrame || isBuffering || state.errorMessage != null || state.reconnectMessage != null) {
-            return@LaunchedEffect
-        }
-        delay(4_500L)
-        if (!hasRenderedFirstFrame && player.playbackState == Player.STATE_READY) {
-            val fmt = player.videoFormat
-            viewModel.onUnsupportedVideoCodecOrResolution(
-                videoWidth = fmt?.width ?: 0,
-                videoHeight = fmt?.height ?: 0,
-                mimeType = fmt?.sampleMimeType
-            )
+    // Scope the timer to a single playback attempt. A retry can still show the reconnect banner.
+    if (exoPlayer != null && playbackRequested && !hasRenderedFirstFrame &&
+        !state.isLoading && state.errorMessage == null
+    ) {
+        androidx.compose.runtime.key(exoPlayer, stream?.contentId, stream?.url, state.retryNonce, mediaState) {
+            val expectedState = mediaState
+            FirstFrameWatchdog(
+                playbackState = expectedState,
+                hasLiveAlternatives = stream?.isLive == true && state.channelVariants.size > 1,
+                videoFormat = { exoPlayer.videoFormat }
+            ) { width, height, mimeType ->
+                if (!hasRenderedFirstFrame && exoPlayer.playWhenReady && exoPlayer.playerError == null &&
+                    exoPlayer.playbackState == expectedState
+                ) {
+                    exoPlayer.stop()
+                    viewModel.onUnsupportedVideoCodecOrResolution(width, height, mimeType)
+                }
+            }
         }
     }
 
@@ -993,6 +1033,7 @@ fun PlayerScreen(
                                     context.findActivity()?.let { act ->
                                         val params = PictureInPictureParams.Builder()
                                             .setAspectRatio(Rational(16, 9))
+                                            .setSourceRectHint(android.graphics.Rect().also { act.window.decorView.getGlobalVisibleRect(it) })
                                             .build()
                                         runCatching { act.enterPictureInPictureMode(params) }
                                     }
@@ -2127,9 +2168,9 @@ private fun DrawerChannelRow(
 private fun PlayerChipButton(
     icon: ImageVector,
     label: String,
+    modifier: Modifier = Modifier,
     highlight: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()

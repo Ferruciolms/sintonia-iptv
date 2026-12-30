@@ -137,7 +137,6 @@ fun FocusableCard(
             )
             .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
             .rememberTvFocus()
-            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
         content = content
     )
@@ -167,7 +166,6 @@ fun TvPrimaryButton(
         border = if (focused) BorderStroke(2.5.dp, SintoniaColors.Secondary) else null,
         modifier = modifier
             .rememberTvFocus()
-            .focusable(enabled = enabled, interactionSource = interactionSource)
             .clickable(enabled = enabled, interactionSource = interactionSource, indication = null, onClick = onClick)
     ) {
         Row(
@@ -215,7 +213,6 @@ fun TvSecondaryButton(
         ),
         modifier = modifier
             .rememberTvFocus()
-            .focusable(enabled = enabled, interactionSource = interactionSource)
             .clickable(enabled = enabled, interactionSource = interactionSource, indication = null, onClick = onClick)
     ) {
         Row(
@@ -265,7 +262,6 @@ fun TvToggleRow(
                 else Modifier
             )
             .rememberTvFocus()
-            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null) {
                 onCheckedChange(!checked)
             }
@@ -776,7 +772,6 @@ fun CategoryPill(
         border = border,
         modifier = modifier
             .rememberTvFocus()
-            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
     ) {
         Text(

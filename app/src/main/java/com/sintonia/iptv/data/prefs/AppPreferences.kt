@@ -175,6 +175,7 @@ class AppPreferences @Inject constructor(
 
     suspend fun setActiveProviderId(id: Long?) {
         context.dataStore.edit { prefs ->
+            if (prefs[Keys.ACTIVE_PROVIDER_ID] != id) prefs.remove(Keys.LAST_CHANNEL_ID)
             if (id == null) prefs.remove(Keys.ACTIVE_PROVIDER_ID)
             else prefs[Keys.ACTIVE_PROVIDER_ID] = id
         }

@@ -91,16 +91,13 @@ class XtreamStreamingParserTest {
     }
 
     @Test
-    fun handlesErrorObjectOrEmptyPayloadGracefully() {
-        val errObj = """{"user_info":{"auth":0}}"""
-        val live = mutableListOf<XtreamLiveStreamDto>()
-        XtreamStreamingParser.parseLiveStreams(errObj.byteInputStream()) { live += it }
-        assertTrue(live.isEmpty())
-
-        val empty = ""
-        val vods = mutableListOf<XtreamVodStreamDto>()
-        XtreamStreamingParser.parseVodStreams(empty.byteInputStream()) { vods += it }
-        assertTrue(vods.isEmpty())
+    fun distinguishesEmptyCatalogFromUnusableResponses() {
+        for (body in listOf("""{"user_info":{"auth":0}}""", "", "[{}]", "[null]", "[] garbage")) {
+            assertTrue(runCatching { XtreamStreamingParser.parseLiveStreams(body.byteInputStream()) {} }.isFailure)
+            assertTrue(runCatching { XtreamStreamingParser.parseVodStreams(body.byteInputStream()) {} }.isFailure)
+            assertTrue(runCatching { XtreamStreamingParser.parseSeries(body.byteInputStream()) {} }.isFailure)
+        }
+        XtreamStreamingParser.parseLiveStreams("[]".byteInputStream()) { error("Unexpected item") }
     }
 
     @Test

@@ -16,12 +16,9 @@ object XtreamStreamingParser {
     fun parseCategories(input: InputStream): List<XtreamCategoryDto> {
         val result = ArrayList<XtreamCategoryDto>(64)
         openReader(input).use { reader ->
-            if (!beginArraySafely(reader)) return result
+            requireCatalogArray(reader)
             while (reader.hasNext()) {
-                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
-                    reader.skipValue()
-                    continue
-                }
+                require(reader.peek() == JsonToken.BEGIN_OBJECT) { "Item de catálogo inválido." }
                 var categoryId = ""
                 var categoryName = ""
                 var parentId = 0
@@ -38,18 +35,16 @@ object XtreamStreamingParser {
                 result.add(XtreamCategoryDto(categoryId, categoryName, parentId))
             }
             reader.endArray()
+            require(reader.peek() == JsonToken.END_DOCUMENT) { "Dados inesperados após o catálogo." }
         }
         return result
     }
 
     inline fun parseLiveStreams(input: InputStream, onItem: (XtreamLiveStreamDto) -> Unit) {
         openReader(input).use { reader ->
-            if (!beginArraySafely(reader)) return
+            requireCatalogArray(reader)
             while (reader.hasNext()) {
-                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
-                    reader.skipValue()
-                    continue
-                }
+                require(reader.peek() == JsonToken.BEGIN_OBJECT) { "Item de catálogo inválido." }
                 var num = 0
                 var name = ""
                 var streamType = "live"
@@ -80,6 +75,7 @@ object XtreamStreamingParser {
                     }
                 }
                 reader.endObject()
+                require(streamId > 0) { "Canal sem identificador." }
                 onItem(
                     XtreamLiveStreamDto(
                         num = num,
@@ -97,17 +93,15 @@ object XtreamStreamingParser {
                 )
             }
             reader.endArray()
+            require(reader.peek() == JsonToken.END_DOCUMENT) { "Dados inesperados após o catálogo." }
         }
     }
 
     inline fun parseVodStreams(input: InputStream, onItem: (XtreamVodStreamDto) -> Unit) {
         openReader(input).use { reader ->
-            if (!beginArraySafely(reader)) return
+            requireCatalogArray(reader)
             while (reader.hasNext()) {
-                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
-                    reader.skipValue()
-                    continue
-                }
+                require(reader.peek() == JsonToken.BEGIN_OBJECT) { "Item de catálogo inválido." }
                 var num = 0
                 var name = ""
                 var streamType = "movie"
@@ -138,6 +132,7 @@ object XtreamStreamingParser {
                     }
                 }
                 reader.endObject()
+                require(streamId > 0) { "Filme sem identificador." }
                 onItem(
                     XtreamVodStreamDto(
                         num = num,
@@ -155,17 +150,15 @@ object XtreamStreamingParser {
                 )
             }
             reader.endArray()
+            require(reader.peek() == JsonToken.END_DOCUMENT) { "Dados inesperados após o catálogo." }
         }
     }
 
     inline fun parseSeries(input: InputStream, onItem: (XtreamSeriesDto) -> Unit) {
         openReader(input).use { reader ->
-            if (!beginArraySafely(reader)) return
+            requireCatalogArray(reader)
             while (reader.hasNext()) {
-                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
-                    reader.skipValue()
-                    continue
-                }
+                require(reader.peek() == JsonToken.BEGIN_OBJECT) { "Item de catálogo inválido." }
                 var num = 0
                 var name = ""
                 var seriesId = 0L
@@ -206,6 +199,7 @@ object XtreamStreamingParser {
                     }
                 }
                 reader.endObject()
+                require(seriesId > 0) { "Série sem identificador." }
                 onItem(
                     XtreamSeriesDto(
                         num = num,
@@ -228,6 +222,7 @@ object XtreamStreamingParser {
                 )
             }
             reader.endArray()
+            require(reader.peek() == JsonToken.END_DOCUMENT) { "Dados inesperados após o catálogo." }
         }
     }
 
@@ -238,11 +233,9 @@ object XtreamStreamingParser {
         }
 
     @PublishedApi
-    internal fun beginArraySafely(reader: JsonReader): Boolean {
-        val token = runCatching { reader.peek() }.getOrNull() ?: return false
-        if (token != JsonToken.BEGIN_ARRAY) return false
+    internal fun requireCatalogArray(reader: JsonReader) {
+        require(reader.peek() == JsonToken.BEGIN_ARRAY) { "Resposta de catálogo Xtream inválida." }
         reader.beginArray()
-        return true
     }
 
     @PublishedApi
