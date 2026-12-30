@@ -30,6 +30,8 @@ Ao implementar ou corrigir qualquer ação sobre um dado/entidade (ex.: excluir 
   - `EpgGridScreen.kt`
   - `PlayerScreen.kt` (zapping / drawer)
 - Se a mesma ação fizer sentido nessas outras telas (ex.: remover um item individual do histórico também na **Biblioteca** ou via **segurar OK / long-press**), aplique de forma consistente ou avise o usuário explicitamente antes de finalizar.
+- **Vale também para carregamento de dados e desempenho:** ao corrigir como uma lista é carregada (limite, paginação, filtro, ordenação, consulta pesada), procure **todas** as telas e ViewModels que carregam a mesma entidade e corrija ou avise. Para canais: `LiveViewModel`, `EpgViewModel`, `PlayerViewModel`, `HomeScreen.kt`, `FavoritesScreen.kt` e `SearchScreen.kt`.
+- **Nenhuma lista cortada em silêncio:** onde o usuário navega por "Todos os canais", todos precisam estar acessíveis. Para poupar memória, carregue os detalhes (ex.: programação do EPG) por blocos conforme a rolagem, em vez de limitar a lista.
 
 ## 2. Ergonomia D-pad (Fire Stick / Android TV)
 - **Inputs de texto:** sempre usar `SintoniaTextField` (nunca `OutlinedTextField` direto). No Fire Stick, o teclado só abre no **OK/Enter/clique**, nunca ao ganhar foco.
